@@ -155,10 +155,11 @@ _pl_style
 # suggestions from your history and colours on the command line, if they are installed and not loaded yet (install.sh --terminal adds them)
 () {
     local f
-    (( $+functions[_zsh_autosuggest_start] )) || for f in /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh; do
+    local -a nix=(/etc/profiles/per-user/$USER/share /run/current-system/sw/share ~/.nix-profile/share)     # NixOS
+    (( $+functions[_zsh_autosuggest_start] )) || for f in /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh $^nix/zsh-autosuggestions/zsh-autosuggestions.zsh; do
         [[ -r $f ]] && { source $f; break; }
     done
-    (( $+functions[_zsh_highlight] )) || for f in /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh; do
+    (( $+functions[_zsh_highlight] )) || for f in /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh $^nix/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh; do
         [[ -r $f ]] && { source $f; break; }
     done
     return 0

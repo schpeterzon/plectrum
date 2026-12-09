@@ -4,6 +4,9 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 HOME_P="$DATA/plectrum"
 UNDO="$HOME_P/undo.tsv"
 LAYOUT="plasma-org.kde.plasma.desktop-appletsrc"
+# NixOS: Python, mpv and friends live in an environment install.sh built with Nix (nix/deps.nix)
+use_env() { case ":$PATH:" in *":$HOME_P/env/bin:"*) ;; *) [ -x "$HOME_P/env/bin/python3" ] && PATH="$HOME_P/env/bin:$PATH" ;; esac; return 0; }
+use_env
 # Plasma keeps the global theme's defaults here; without it KDE's tools misread the current settings
 case ":${XDG_CONFIG_DIRS:-}:" in *kdedefaults*) ;; *) export XDG_CONFIG_DIRS="$CONF/kdedefaults:${XDG_CONFIG_DIRS:-/etc/xdg}" ;; esac
 have() { command -v "$1" >/dev/null 2>&1; }

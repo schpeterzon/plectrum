@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # plectrum skin NAME|FILE.osk|random|default, skins, play|pause|next|prev, mute|unmute, volume N, status, uninstall
 P="${XDG_DATA_HOME:-$HOME/.local/share}/plectrum"
+[ -x "$P/env/bin/python3" ] && PATH="$P/env/bin:$PATH"     # NixOS: what install.sh built with Nix
 case "${1:-}" in
     skin) [ -n "${2:-}" ] || { echo "usage: plectrum skin NAME|FILE.osk|random|default" >&2; exit 1; }
         s=$2; [ ! -e "$s" ] || s=$(readlink -f "$s")

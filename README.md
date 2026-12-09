@@ -6,7 +6,7 @@ A KDE Plasma desktop that looks and feels like osu!'s main menu. The clock sits 
 
 ## Install
 
-Works on **CachyOS/Arch**, **Fedora** (also the image-based ones: Bazzite, Kinoite, Aurora) and **Debian 13**, with KDE Plasma 6.3 or newer.
+Works on **CachyOS/Arch**, **Fedora** (also the image-based ones: Bazzite, Kinoite, Aurora), **Debian 13** and **NixOS** (see [NixOS](#nixos)), with KDE Plasma 6.3 or newer.
 
 ```sh
 curl -fsSL https://osu.kismagyarorszag.com/install.sh | sh
@@ -31,6 +31,28 @@ To update, run the same line again (or `git pull` and `./install.sh` in your clo
 | `--terminal` | Also install kitty and zsh, make zsh your shell and kitty KDE's terminal (see [Terminal](#terminal)) |
 | `--keep-panel` | Leave your panels alone |
 | `--reset-layout` | Set up the panel and desktop again. A normal re-run updates Plectrum and leaves your layout as it is. |
+
+### NixOS
+
+Turn on Plasma 6 in `configuration.nix` (`services.desktopManager.plasma6.enable = true;`), then use the same line as everywhere else. NixOS has no packages to install, so instead the script builds what Plectrum needs (Python with its libraries, mpv and a few small tools) with Nix, from your system's nixpkgs, into `~/.local/share/plectrum/env`. On a system with flakes and no channels, it takes nixpkgs from the flake registry. It needs no `sudo` and adds nothing to your system or your profile. Running the line again updates that too, and after `plectrum uninstall` the next garbage collection frees the space.
+
+Two options touch the system, and on NixOS those belong in `configuration.nix`:
+
+- `--taps`: the typing service is a NixOS module.
+
+  ```nix
+  imports = [ "${builtins.fetchTarball "https://github.com/schpeterzon/plectrum/archive/main.tar.gz"}/nix/taps.nix" ];
+  services.plectrum-taps = { enable = true; user = "you"; };
+  ```
+
+  With flakes, add the input `plectrum.url = "github:schpeterzon/plectrum";` and put `plectrum.nixosModules.default` in your modules. Then run `sudo nixos-rebuild switch`.
+- `--terminal`: kitty, zsh and your login shell come from `configuration.nix`. The script tells you what to add if they are missing:
+
+  ```nix
+  environment.systemPackages = with pkgs; [ kitty zsh-syntax-highlighting zsh-autosuggestions ];
+  programs.zsh.enable = true;
+  users.users.you.shell = pkgs.zsh;
+  ```
 
 ## Use it
 

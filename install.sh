@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Plectrum for KDE Plasma 6.3 or newer (CachyOS/Arch, Fedora, Debian 13).
+# Plectrum for KDE Plasma 6.3 or newer (CachyOS/Arch, Fedora, Debian 13, NixOS).
 #   ./install.sh [--skin FILE.osk] [--taps] [--terminal] [--keep-panel] [--reset-layout] [--no-deps]
 #     --skin FILE     start with this osu! skin (you can change it any time)
 #     --taps          hit sounds as you type and a combo counter (a small sandboxed system service)
 #     --terminal      install kitty and zsh, make kitty KDE's terminal and zsh your shell (both follow the skin)
 #     --keep-panel    leave your panels alone
 #     --reset-layout  set up the panel and desktop again (an update normally leaves them as they are)
-#     --no-deps       do not install packages
+#     --no-deps       do not install packages (NixOS: do not rebuild the Nix environment if there is one)
 set -euo pipefail
 from=$PWD
 cd "$(dirname "$(readlink -f "$0")")"
@@ -22,7 +22,26 @@ while [ $# -gt 0 ]; do
 done
 [ "$(id -u)" -ne 0 ] || die "Run this as yourself, not as root. It asks for sudo when it needs it."
 
-if have pacman; then
+nixos=
+if [ -e /etc/NIXOS ] || grep -qs '^ID=nixos' /etc/os-release; then
+    # nothing to install system-wide: Python, mpv and friends are built with Nix into ~/.local/share/plectrum/env
+    nixos=1 inst=nix_deps pk=
+    plasma="services.desktopManager.plasma6.enable = true;  in configuration.nix, then sudo nixos-rebuild switch"
+    v=
+    nix_deps() {
+        local err; err=$(mktemp)
+        say "Building what Plectrum needs with Nix: Python, mpv and a few tools (the first time downloads them)"
+        mkdir -p "$HOME_P"
+        if ! nix-build nix/deps.nix --out-link "$HOME_P/env" >/dev/null 2>"$err"; then
+            # no <nixpkgs> on this system (flakes only): take nixpkgs from the flake registry
+            nix --extra-experimental-features "nix-command flakes" build --impure --out-link "$HOME_P/env" \
+                --file nix/deps.nix --arg pkgs 'import (builtins.getFlake "nixpkgs") { }' 2>>"$err" \
+                || { tail -5 "$err" >&2; rm -f "$err"; die "Nix could not build Plectrum's environment (the errors are above)."; }
+        fi
+        rm -f "$err"
+        use_env
+    }
+elif have pacman; then
     plasma="sudo pacman -S --needed plasma-meta konsole dolphin" inst="sudo pacman -S --needed --noconfirm"
     v=$(pacman -Q plasma-workspace 2>/dev/null | cut -d' ' -f2 || true)
     pk="python python-numpy python-gobject python-mutagen python-pillow mpv libpulse aurorae"
@@ -49,16 +68,25 @@ elif have apt-get; then
     plasma="sudo apt install kde-plasma-desktop" inst="sudo apt-get install -y"
     v=$(dpkg-query -W -f '${Version}' plasma-workspace 2>/dev/null || true)
     pk="python3 python3-numpy python3-gi python3-mutagen python3-pil mpv libpulse0 pulseaudio-utils qml6-module-qtquick-shapes"
-else die "This needs pacman, dnf or apt."; fi
+else die "This needs pacman, dnf, apt or NixOS."; fi
 
 have plasmashell || die "KDE Plasma is not installed. Install it, log in to a Plasma session and run this again:
     $plasma"
+[ -n "$v" ] || v=$(plasmashell --version 2>/dev/null | awk '{print $NF}')
 v=${v#*:}; v=${v%%[-+~]*}        # drop the epoch and the packaging suffix
 [ "$(printf '%s\n' 6.3 "${v:-0}" | sort -V | head -1)" = 6.3 ] || die "Plectrum needs Plasma 6.3 or newer; this is ${v:-unknown}. (Debian: version 13.)"
 
-[ -z "$terminal" ] || pk="$pk kitty zsh zsh-syntax-highlighting zsh-autosuggestions"
+if [ -n "$nixos" ]; then
+    # NixOS keeps programs and login shells in configuration.nix, so --terminal can only use what is there
+    [ -z "$terminal" ] || { have kitty && have zsh; } || die "On NixOS, --terminal needs kitty and zsh from your configuration.nix. Add
+    environment.systemPackages = with pkgs; [ kitty zsh-syntax-highlighting zsh-autosuggestions ];
+    programs.zsh.enable = true;
+    users.users.$(id -un).shell = pkgs.zsh;
+then run sudo nixos-rebuild switch, log out and in, and run this again."
+    [ -z "$deps" ] && [ -x "$HOME_P/env/bin/python3" ] || deps=1      # the environment is not optional here
+elif [ -n "$terminal" ]; then pk="$pk kitty zsh zsh-syntax-highlighting zsh-autosuggestions"; fi
 if [ -n "$deps" ]; then
-    say "Installing packages"
+    [ -n "$nixos" ] || say "Installing packages"
     $inst $pk
 fi
 
@@ -96,7 +124,9 @@ mkdir -p "$HOME/.icons"; put theme/cursors/Plectrum "$HOME/.icons"     # KDE doe
 put theme/sounds/plectrum "$DATA/sounds"
 put kwin/effects/plectrum_strike "$DATA/kwin/effects"; put kwin/scripts/plectrum_events "$DATA/kwin/scripts"
 rm -f "$DATA"/fonts/plectrum/*; cp fonts/*.ttf plasma/shared/fonts/*.ttf "$DATA/fonts/plectrum/"; fc-cache "$DATA/fonts" >/dev/null 2>&1 || true
-cp band/plectrum-band.service "$CONF/systemd/user/"
+if [ -x "$HOME_P/env/bin/python3" ]; then      # NixOS: there is no python3 of the system's to run it with
+    sed "s#^ExecStart=/usr/bin/env python3 #ExecStart=$HOME_P/env/bin/python3 #" band/plectrum-band.service >"$CONF/systemd/user/plectrum-band.service"
+else cp band/plectrum-band.service "$CONF/systemd/user/"; fi
 # double-click an .osk file to wear it
 mkdir -p "$DATA/mime/packages" "$DATA/applications"
 cp theme/plectrum-osk.xml "$DATA/mime/packages/"; sed "s#@HOME@#$HOME#" theme/plectrum-skin.desktop >"$DATA/applications/plectrum-skin.desktop"
@@ -107,14 +137,22 @@ if [ -n "$terminal" ]; then
     have kitty && have zsh || die "--terminal needs kitty and zsh. Install them, or run this without --no-deps."
     : >"$HOME_P/terminal.wanted"
     shell=$(getent passwd "$(id -un)" | cut -d: -f7)
-    if [ "$(basename "$shell")" != zsh ]; then
+    if [ "$(basename "$shell")" != zsh ] && [ -n "$nixos" ]; then
+        say "To make zsh your shell, add  users.users.$(id -un).shell = pkgs.zsh;  to configuration.nix and run sudo nixos-rebuild switch."
+    elif [ "$(basename "$shell")" != zsh ]; then
         say "Making zsh your shell (needs sudo)"
         [ -f "$HOME_P/old-shell" ] || echo "$shell" >"$HOME_P/old-shell"
         sudo usermod -s "$(command -v zsh)" "$(id -un)"
     fi
 fi
 
-if [ -n "$taps" ]; then
+if [ -n "$taps" ] && [ -n "$nixos" ]; then
+    if [ -S /run/plectrum-taps/sock ]; then say "The typing service from your configuration.nix is running."
+    else say "On NixOS the typing service comes from configuration.nix. Add this, then run sudo nixos-rebuild switch:
+    imports = [ \"\${builtins.fetchTarball \"https://github.com/schpeterzon/plectrum/archive/main.tar.gz\"}/nix/taps.nix\" ];
+    services.plectrum-taps = { enable = true; user = \"$(id -un)\"; };"
+    fi
+elif [ -n "$taps" ]; then
     say "Installing the typing service"
     sudo install -Dm644 band/tapd.py /usr/local/lib/plectrum/tapd.py
     sed "s/@UID@/$(id -u)/" band/plectrum-taps.service | sudo tee /etc/systemd/system/plectrum-taps.service >/dev/null

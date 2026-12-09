@@ -14,6 +14,7 @@ import configparser
 import json
 import os
 import queue
+import shutil
 import signal
 import subprocess
 import sys
@@ -27,6 +28,8 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if os.path.isdir(os.path.join(HOME, "env", "bin")):      # NixOS: mpv, pactl and the rest come from what install.sh built with Nix
+    os.environ["PATH"] = os.path.join(HOME, "env", "bin") + os.pathsep + os.environ.get("PATH", "")
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "plectrum")
 RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "plectrum")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "plectrum")
@@ -211,7 +214,8 @@ class Band:
             with wave.open(path, "wb") as w:
                 w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
                 w.writeframes((np.clip(line * gain * self.mixer.volume * 0.34, -1, 1) * 32767).astype("<i2").tobytes())
-            subprocess.Popen(["systemd-run", "--user", "--collect", "--quiet", "--", "paplay", "--property=media.role=event", path],
+            # systemd-run looks programs up in systemd's own PATH, which on NixOS lacks paplay: give it the whole path
+            subprocess.Popen(["systemd-run", "--user", "--collect", "--quiet", "--", shutil.which("paplay") or "paplay", "--property=media.role=event", path],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             print(f"Session ending ({state}): see you next time", file=sys.stderr, flush=True)
         except (OSError, ValueError) as e:

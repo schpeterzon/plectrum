@@ -5,7 +5,9 @@ set -uo pipefail
 [ "$(id -u)" -ne 0 ] || die "Run this as yourself, not as root."
 live=; in_plasma && live=1
 systemctl --user disable --now plectrum-band.service >/dev/null 2>&1
-if [ -f /etc/systemd/system/plectrum-taps.service ]; then
+if [ -e /etc/NIXOS ] && [ -e /etc/systemd/system/plectrum-taps.service ]; then
+    say "The typing service comes from your configuration.nix: take services.plectrum-taps out of it and run sudo nixos-rebuild switch."
+elif [ -f /etc/systemd/system/plectrum-taps.service ]; then
     say "Removing the typing service (needs sudo)"
     sudo systemctl disable --now plectrum-taps.service >/dev/null 2>&1
     sudo rm -rf /etc/systemd/system/plectrum-taps.service /usr/local/lib/plectrum; sudo systemctl daemon-reload
@@ -64,4 +66,8 @@ fc-cache "$DATA/fonts" >/dev/null 2>&1
 update-mime-database "$DATA/mime" >/dev/null 2>&1; update-desktop-database "$DATA/applications" >/dev/null 2>&1
 systemctl --user daemon-reload
 [ -n "$live" ] && shell_start
-say "Plectrum is gone. Log out and back in to finish. The packages it installed (mpv and a few libraries) are still there."
+if [ -e /etc/NIXOS ]; then
+    say "Plectrum is gone. Log out and back in to finish. What it built with Nix goes with the next garbage collection (nix-collect-garbage)."
+else
+    say "Plectrum is gone. Log out and back in to finish. The packages it installed (mpv and a few libraries) are still there."
+fi

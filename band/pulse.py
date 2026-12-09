@@ -26,7 +26,8 @@ def _load():
     global _lib
     if _lib is None:
         try:
-            lib = ctypes.CDLL("libpulse-simple.so.0")
+            # NixOS has no system library path: the environment from nix/deps.nix says where the library is
+            lib = ctypes.CDLL(os.environ.get("PLECTRUM_LIBPULSE") or "libpulse-simple.so.0")
         except OSError as e:
             raise PulseError(f"libpulse-simple not found: {e}") from e
         lib.pa_simple_new.restype = ctypes.c_void_p

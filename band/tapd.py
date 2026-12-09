@@ -10,6 +10,7 @@ import array
 import fcntl
 import glob
 import os
+import pwd
 import selectors
 import socket
 import struct
@@ -35,7 +36,9 @@ def is_input(fd):
 
 
 def main():
-    uid, path = int(os.environ["TAP_UID"]), sys.argv[1]
+    # TAP_UID from the unit install.sh writes; TAP_USER from the NixOS module (nix/taps.nix)
+    uid = int(os.environ["TAP_UID"]) if os.environ.get("TAP_UID") else pwd.getpwnam(os.environ["TAP_USER"]).pw_uid
+    path = sys.argv[1]
     if os.path.exists(path):
         os.unlink(path)
     srv = socket.socket(socket.AF_UNIX)
