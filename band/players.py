@@ -135,7 +135,7 @@ class Players:
                 "album": md.get("xesam:album") or "", "art": md.get("mpris:artUrl") or "", "player": p["id"],
                 "playing": p["props"].get("PlaybackStatus") == "Playing", "len": (md.get("mpris:length") or 0) / 1e6,
                 "pos": pos, "seek": bool(p["props"].get("CanSeek", True)), "track": str(md.get("mpris:trackid") or ""), "url": str(md.get("xesam:url") or ""),
-                "next": bool(p["props"].get("CanGoNext", True)), "ours": name == OURS, "name": name,
+                "next": bool(p["props"].get("CanGoNext", True)), "vol": round(p["props"]["Volume"] * 100) if isinstance(p["props"].get("Volume"), float) else -1, "ours": name == OURS, "name": name,
                 "others": self.others(name)}
 
     def app(self, name):
@@ -149,6 +149,10 @@ class Players:
             except (TypeError, GLib.Error):
                 pass
         return {"name": p.get("id") or "", "icon": icon or entry, "entry": entry}
+
+    def set_volume(self, name, level):
+        self.bus.call(name, PATH, PROPS, "Set", GLib.Variant("(ssv)", (PREFIX + ".Player", "Volume", GLib.Variant("d", level))),
+                      None, 0, 2000, None, None)
 
     def find(self, word):
         """Bus name of a running player whose name has this word in it."""
@@ -164,7 +168,7 @@ class Players:
         name, p = self.active()
         if not p:
             return False
-        method = {"toggle": "PlayPause", "next": "Next", "prev": "Previous", "pause": "Pause"}.get(what)
+        method = {"toggle": "PlayPause", "next": "Next", "prev": "Previous", "pause": "Pause", "play": "Play", "stop": "Stop"}.get(what)
         args = None
         if what == "seek":
             tid = (p["props"].get("Metadata") or {}).get("mpris:trackid") or "/"

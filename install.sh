@@ -48,7 +48,7 @@ elif have dnf; then
 elif have apt-get; then
     plasma="sudo apt install kde-plasma-desktop" inst="sudo apt-get install -y"
     v=$(dpkg-query -W -f '${Version}' plasma-workspace 2>/dev/null || true)
-    pk="python3 python3-numpy python3-gi python3-mutagen python3-pil mpv libpulse0 pulseaudio-utils"
+    pk="python3 python3-numpy python3-gi python3-mutagen python3-pil mpv libpulse0 pulseaudio-utils qml6-module-qtquick-shapes"
 else die "This needs pacman, dnf or apt."; fi
 
 have plasmashell || die "KDE Plasma is not installed. Install it, log in to a Plasma session and run this again:

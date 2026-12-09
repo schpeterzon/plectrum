@@ -24,7 +24,8 @@ Item {
     property real time: 0
     property double idleSince: Date.now()
     property double movedAt: Date.now()
-    property point lean: Qt.point(0, 0)     // parallax
+    property point lean: Qt.point(0, 0)     // parallax, following leanTo (the pointer) smoothly
+    property point leanTo: Qt.point(0, 0)
 
     Look { id: look; skin: link.look }
     Link {
@@ -45,6 +46,7 @@ Item {
             if (m.t === "lib") songs.fill(m);
             else if (m.t === "skinning") { toast.say(m.on ? "Changing skin…" : m.error || "", m.on); }
             else if (m.t === "look") stage.dressed();
+            else if (m.t === "art") songs.got(m);
         }
     }
     function dressed() {
@@ -81,6 +83,7 @@ Item {
         else if (e.key === Qt.Key_Space) link.player("toggle");
         else if (e.key === Qt.Key_Return && mode === "home") go("menu");
         else if (mode === "menu" && e.key >= Qt.Key_1 && e.key <= Qt.Key_6) buttons.press(e.key === Qt.Key_6 ? 5 : e.key - Qt.Key_1);
+        else if ((mode === "home" || mode === "menu") && e.modifiers === Qt.NoModifier && deck.keys.indexOf(e.key) >= 0) deck.key(e.key);
         else return;
         e.accepted = true;
     }
@@ -106,6 +109,9 @@ Item {
             speed += ((awake ? 1 : 0) - speed) * Math.min(1, dt * 1.5);
             stage.time += dt * speed * (1 + stage.pulse * 1.6);
             stage.pulse *= Math.exp(-dt * 6);
+            const f = 1 - Math.exp(-dt * 7);
+            if (Math.abs(stage.lean.x - stage.leanTo.x) + Math.abs(stage.lean.y - stage.leanTo.y) > 0.0005)
+                stage.lean = Qt.point(stage.lean.x + (stage.leanTo.x - stage.lean.x) * f, stage.lean.y + (stage.leanTo.y - stage.lean.y) * f);
             if (!bars.still) bars.step(dt);
         }
         function wake() { if (speed < 0.02) speed = 0.02; }
@@ -116,7 +122,7 @@ Item {
     Item {
         anchors.fill: parent
         visible: !stage.ownWallpaper
-        Field { anchors.fill: parent; visible: !photo.ready; look: look; unit: stage.u; time: stage.time; pulse: stage.pulse }
+        Field { anchors.fill: parent; visible: !photo.ready && beatmap.cover < 1; look: look; unit: stage.u; time: stage.time; pulse: stage.pulse }
         Image {
             id: photo
             readonly property bool ready: status === Image.Ready && String(source) !== ""
@@ -127,12 +133,20 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             smooth: true
+            visible: beatmap.cover < 1
+        }
+        Backdrop {      // an osu! song's background: the one picked in the music list, else the one playing, as in osu!
+            id: beatmap
+            readonly property var picked: stage.mode === "songs" ? songs.info : null
+            x: photo.x; y: photo.y; width: photo.width; height: photo.height
+            source: picked ? (picked.wide ? picked.art : "") : stage.np && stage.np.wide ? stage.np.art : ""
+            duration: 1200
         }
     }
     Rectangle {
         anchors.fill: parent
         color: "#0d0a14"
-        opacity: ({ home: photo.ready || stage.ownWallpaper ? 0.12 : 0, menu: 0.3, songs: 0.62, leave: 0.72, settings: 0.3 })[stage.mode]
+        opacity: ({ home: beatmap.ready && !stage.ownWallpaper ? 0.3 : photo.ready || stage.ownWallpaper ? 0.12 : 0, menu: 0.3, songs: 0.62, leave: 0.72, settings: 0.3 })[stage.mode]
         Behavior on opacity { NumberAnimation { duration: 400 } }
     }
     Repeater {      // the edges light up with the music
@@ -158,9 +172,10 @@ Item {
         onPositionChanged: m => moved(m.x, m.y)
         onClicked: { stage.forceActiveFocus(); if (stage.mode !== "home") stage.back(); }
         onPressed: m => rings.at(m.x, m.y)
+        onWheel: w => { if (stage.mode === "home" || stage.mode === "menu") meters.scroll(w.angleDelta.y * (w.inverted ? -1 : 1)); else w.accepted = false; }
         function moved(x, y) {
             stage.idleSince = stage.movedAt = Date.now();
-            stage.lean = Qt.point(1 - 2 * x / width, 1 - 2 * y / height);
+            stage.leanTo = Qt.point(1 - 2 * x / width, 1 - 2 * y / height);
             motor.wake();
             tail.add(x, y);
         }
@@ -417,16 +432,29 @@ Item {
         transform: Translate { x: tag.away * (tag.width + 60 * stage.u) }
         Slant { anchors.fill: parent; radius: 12 * stage.u; color: look.c.accent }
         Slant { x: 9 * stage.u; width: parent.width; height: parent.height; radius: 12 * stage.u; color: look.c.b6 }
+        HoverHandler { id: tagHover }
+        Rectangle {         // the whole song, while the pointer is on the bar
+            id: groove
+            x: 40 * stage.u; width: parent.width - 110 * stage.u
+            height: (seek.containsMouse ? 8 : 4) * stage.u; radius: height / 2
+            y: parent.height - 12 * stage.u - height / 2
+            Behavior on height { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            color: "white"
+            opacity: seek.containsMouse ? 0.16 : 0
+            Behavior on opacity { NumberAnimation { duration: 160 } }
+            visible: progress.visible
+        }
         Rectangle {         // how far into the song
             id: progress
             property real at: 0
-            x: 40 * stage.u; y: parent.height - 14 * stage.u
-            width: (parent.width - 110 * stage.u) * at; height: 4 * stage.u; radius: height / 2
+            property bool quick: false          // a jump glides there, time passing is linear
+            x: groove.x; y: groove.y
+            width: groove.width * at; height: groove.height; radius: height / 2
             color: look.c.accent
             opacity: 0.85
             visible: !!stage.np && stage.np.len > 0
-            Behavior on width { NumberAnimation { duration: 1000 } }
-            Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: stage.mode === "home" && stage.playing && !stage.asleep; onTriggered: progress.at = stage.np && stage.np.len ? Math.min(1, link.position() / stage.np.len) : 0 }
+            Behavior on width { NumberAnimation { duration: progress.quick ? 320 : 1000; easing.type: progress.quick ? Easing.OutCubic : Easing.Linear } }
+            Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: stage.mode === "home" && stage.playing && !stage.asleep; onTriggered: { progress.quick = false; progress.at = stage.np && stage.np.len ? Math.min(1, link.position() / stage.np.len) : 0; } }
         }
         Glyph { x: 44 * stage.u; anchors.verticalCenter: parent.verticalCenter; width: 34 * stage.u; name: tagArea.containsMouse ? (stage.playing ? "pause" : "play") : "music"; ink: String(look.c.accent) }
         Column {
@@ -435,7 +463,107 @@ Item {
             Text { id: title; width: parent.width; text: stage.np ? stage.np.title : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 700; pixelSize: 28 * stage.u } color: "white" }
             Text { id: artist; width: parent.width; text: stage.np ? stage.np.artist || stage.np.player : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 600; pixelSize: 21 * stage.u } color: look.c.dim }
         }
-        MouseArea { id: tagArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: link.sound("hover", 1); onClicked: { link.sound("select"); link.player("toggle"); } }
+        MouseArea { id: tagArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: link.sound("hover", 1); onClicked: { stage.forceActiveFocus(); link.sound("select"); link.player("toggle"); } }
+        MouseArea {         // click the bar to jump there
+            id: seek
+            x: groove.x - 10 * stage.u; width: groove.width + 20 * stage.u
+            y: parent.height - 30 * stage.u; height: 30 * stage.u
+            hoverEnabled: true
+            enabled: progress.visible && !!stage.np && stage.np.seek
+            cursorShape: Qt.PointingHandCursor
+            onClicked: m => {
+                stage.forceActiveFocus();
+                const at = Math.max(0, Math.min(1, (m.x - 10 * stage.u) / groove.width));
+                progress.quick = true; progress.at = at;
+                link.player("seek", at * stage.np.len);
+                link.sound("select", 2);
+            }
+        }
+    }
+    Item {          // osu!'s music controls under the song: they come down while the pointer is on it, or when a key is used
+        id: deck
+        readonly property var keys: [Qt.Key_Z, Qt.Key_X, Qt.Key_C, Qt.Key_V, Qt.Key_B]
+        readonly property var buttons: [
+            { icon: "prev", tip: "previous", run: () => link.player("prev") },
+            { icon: stage.playing ? "pause" : "play", tip: stage.playing ? "pause" : "play", run: () => link.player("toggle") },
+            { icon: "next", tip: "next", run: () => link.player("next") },
+            { icon: "songs", tip: "all songs", run: () => stage.go("songs") }
+        ]
+        // Z previous, X play (from the start if it is playing), C pause, V stop, B next: the keys of osu!'s menu
+        function key(k) {
+            const i = keys.indexOf(k);
+            if (i === 0) link.player("prev");
+            else if (i === 1) { if (stage.playing && stage.np && stage.np.seek) link.player("seek", 0); else link.player("play"); }
+            else if (i === 2) link.player("toggle");
+            else if (i === 3) link.player("stop");
+            else link.player("next");
+            link.sound("hover", i);
+            lit = [0, 1, 1, 1, 2][i];
+            linger.restart();
+            const b = row.itemAt(lit);
+            if (b) b.pop();
+        }
+        property int lit: -1
+        readonly property bool hovered: tagHover.hovered || deckHover.hovered
+        readonly property bool out: stage.mode === "home" && !!stage.np && (hovered || linger.running)
+        onOutChanged: if (!out) lit = -1
+        onHoveredChanged: linger.restart()          // a moment to get from the song down to the buttons
+        Timer { id: linger; interval: 900 }
+        x: stage.usable.x + stage.usable.width - width - 38 * stage.u
+        y: tag.y + tag.height + 12 * stage.u
+        width: 4 * 76 * stage.u; height: 56 * stage.u
+        HoverHandler { id: deckHover; enabled: deck.out }
+        Repeater {
+            id: row
+            model: 4            // not the list itself: it changes with play and pause, and a new list would rebuild the buttons
+            MouseArea {
+                id: knob
+                required property int index
+                readonly property var modelData: deck.buttons[index]
+                property real open: 0
+                readonly property bool out: deck.out
+                onOutChanged: { coming.stop(); going.stop(); (out ? coming : going).restart(); }
+                SequentialAnimation {
+                    id: coming
+                    PauseAnimation { duration: knob.index * 45 }
+                    NumberAnimation { target: knob; property: "open"; to: 1; duration: 460; easing.type: Easing.OutBack; easing.overshoot: 1.8 }
+                }
+                NumberAnimation { id: going; target: knob; property: "open"; to: 0; duration: 200; easing.type: Easing.InCubic }
+                function pop() { popping.restart(); }
+                x: index * 76 * stage.u
+                width: 68 * stage.u; height: deck.height
+                visible: open > 0.01
+                enabled: deck.out
+                opacity: Math.min(1, open)
+                transform: Translate { y: -(1 - knob.open) * 40 * stage.u }
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                Accessible.name: modelData.tip
+                Accessible.role: Accessible.Button
+                property real kick: 0
+                scale: (pressed ? 0.9 : containsMouse ? 1.1 : 1) + kick * 0.18
+                Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
+                SequentialAnimation {
+                    id: popping
+                    NumberAnimation { target: knob; property: "kick"; to: 1; duration: 70; easing.type: Easing.OutQuad }
+                    NumberAnimation { target: knob; property: "kick"; to: 0; duration: 420; easing.type: Easing.OutElastic }
+                }
+                onEntered: link.sound("hover", index + 3)
+                onClicked: { stage.forceActiveFocus(); modelData.run(); link.sound("select", index); pop(); }
+                Slant {
+                    anchors.fill: parent
+                    radius: 10 * stage.u
+                    color: knob.containsMouse || deck.lit === knob.index ? look.c.accent : look.c.b6
+                    Behavior on color { ColorAnimation { duration: 140 } }
+                }
+                Glyph {
+                    anchors.centerIn: parent
+                    width: 26 * stage.u
+                    name: knob.modelData.icon
+                    ink: knob.containsMouse || deck.lit === knob.index ? "#1a1420" : "#ffffff"
+                }
+            }
+        }
     }
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -453,6 +581,9 @@ Item {
         id: songs
         property var rows: []               // {t, a, len, src} from the music folders, {t, a, src, art, icon, when, j} from other apps
         property bool mpv: true
+        property var arts: ({})             // pictures of our own songs, as the daemon finds them: i -> {art, wide}
+        property var asked: ({})
+        function got(m) { const a = Object.assign({}, arts); a[m.i] = m; arts = a; }
         property string group: ""           // "" for everything, else a source
         readonly property var groups: {
             const n = {}, order = [];
@@ -462,7 +593,7 @@ Item {
         function fill(m) {
             const out = m.tracks.map((t, i) => ({ t: t[0], a: t[1], len: t[2], src: t[3] || "Music", i: i }));
             (m.away || []).forEach((x, j) => out.push({ t: x[0], a: x[1], src: x[2] || "elsewhere", art: x[3], icon: x[4], when: x[5], j: j }));
-            rows = out; mpv = m.mpv;
+            rows = out; mpv = m.mpv; arts = {}; asked = {};
             if (group && !out.some(r => r.src === group)) group = "";
             filter();
         }
@@ -503,8 +634,10 @@ Item {
             if (away && r.when) facts.push(["played", ago(r.when)]);
             if (on && clock.bpm > 0) facts.push(["tempo", Math.round(clock.bpm) + " BPM"]);
             if (on && np.key) facts.push(["key", np.key]);
-            return { title: r.t, sub: r.a, on: on, icon: away ? r.icon : "", thumb: away ? r.art || "" : "", tag: on ? (stage.playing ? "now playing" : "paused") : "",
-                     art: on ? np.art : away ? r.art || "" : "", facts: facts };
+            const pic = away ? null : arts[r.i];
+            if (!away && r.i !== undefined && !asked[r.i]) { asked[r.i] = true; link.send({ c: "art", i: r.i }); }    // the rows on screen ask for theirs
+            return { title: r.t, sub: r.a, on: on, icon: away ? r.icon : "", thumb: away ? r.art || "" : pic ? pic.art : "", tag: on ? (stage.playing ? "now playing" : "paused") : "",
+                     art: on && np.art ? np.art : away ? r.art || "" : pic ? pic.art : "", wide: on && np.art ? !!np.wide : !!pic && pic.wide, facts: facts };
         }
         extras: Repeater {
             model: songs.groups
@@ -614,6 +747,12 @@ Item {
                 NumberAnimation { target: ring; property: "opacity"; from: 0.9; to: 0; duration: 450; easing.type: Easing.OutQuad }
             }
         }
+    }
+    Volume {
+        id: meters
+        anchors.fill: parent
+        look: look; link: link; u: stage.u
+        allowed: stage.mode === "home" || stage.mode === "menu"
     }
     Item {
         id: toast

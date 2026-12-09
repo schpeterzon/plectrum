@@ -34,17 +34,19 @@ To update, run the same line again (or `git pull` and `./install.sh` in your clo
 
 ## Use it
 
-![Menu, music, apps, leaving, settings and the panel player](docs/tour.jpg)
+![Menu, music, apps, leaving, settings, the panel player, the volume meters and an osu! song's background](docs/tour.jpg)
 
 | | |
 |---|---|
 | **The circle** | Click it to open the menu. Drag it and it springs back. While music plays, bars in the skin's colours dance around it and triangles fly off on the beat. |
 | **Menu** | apps, files, web, music, leave and settings. The keys 1–6 pick them too. |
 | **Meta key** | The app launcher. Type to search, use the arrows or the mouse, and press Enter. Tab switches category, F2 picks something at random, and right-click shows an app's actions. A row under the pointer slides out, lights up and clicks, like a song in osu!. |
-| **Music** | Your songs as a list, with tabs for where they come from (see [Music from other apps](#music-from-other-apps)). Click a song to play it. Tab switches source, F2 picks one at random. |
+| **Music** | Your songs as a list, with their covers and tabs for where they come from (see [Music from other apps](#music-from-other-apps)). Click a song to play it. Tab switches source, F2 picks one at random. A song from an osu! beatmap shows the beatmap's background behind the list, and on the desktop while it plays, as in osu!. |
 | **Leave** | Restart and Shut down only happen if you hold the button. Lock, sleep and log out are below them. However you leave, even from KDE's own menus, a voice says "see you next time!", and it says "welcome back!" when you log in. |
+| **Now playing** | The song at the top right. Point at it and buttons drop down: previous, play or pause, next and the music list. Click the line under the title to jump in the song. |
+| **Volume** | Scroll anywhere on the desktop and osu!'s volume meters come in from the left. Scroll over *music* or *effects* to change those instead of the speakers, and click the big one to mute. |
 | **Panel player** | Click to open, middle-click to pause, scroll to change song. When more than one app has a song loaded, pick which one it controls at the top. |
-| **Keyboard on the desktop** | Space plays or pauses, Enter opens the menu, Esc goes back. |
+| **Keyboard on the desktop** | Space plays or pauses, Enter opens the menu, Esc goes back. Z, X, C, V and B are previous, play (from the start if it is already playing), pause, stop and next, as in osu!'s menu. |
 
 It follows any player: Spotify, browsers, anything with media controls. With nothing else running it plays your Music folder, and it fades out and pauses as soon as another app starts playing.
 
@@ -54,7 +56,7 @@ The music list shows more than your Music folder:
 
 | Source | What you see | Playing it |
 |---|---|---|
-| **osu!** | The Songs folder of osu! (stable, under Wine, osu-winello or Lutris), with each song's title and artist | Plectrum plays it |
+| **osu!** | The Songs folder of osu! (stable, under Wine, osu-winello or Lutris), with each song's title, artist and background | Plectrum plays it |
 | **Elisa, Strawberry, Clementine, Rhythmbox, Lollypop** | The folders their collections come from | Plectrum plays it |
 | **Spotify** | The playlists, albums and artists in Spotify's *recently played*, and every song you play in it from now on, with covers | Spotify plays it (and starts if it is closed) |
 | **Browsers and other players** | What they played, if it has an address: a YouTube video, a file | Opens the page in your browser, or plays the file |
@@ -122,7 +124,7 @@ skin_cursor = yes       # no keeps Plectrum's own pointer whatever the skin
 skins = ~/osu/Skins     # more folders with skins, separated by ;
 autoplay = first        # first, always or never
 music = /mnt/songs      # extra folders, separated by ;
-music_volume = 80
+music_volume = 80       # Plectrum's own player; the music meter changes it too
 tap_sounds = yes        # with --taps: no keeps only the counter
 shell_sounds = yes      # the zsh prompt's combo sounds
 other_apps = yes        # osu!, Spotify and other apps' music in the music list
@@ -136,6 +138,8 @@ other_apps = yes        # osu!, Spotify and other apps' music in the music list
 - The login screen stays as it is, because changing it needs root. The lock screen gets the artwork.
 - A monitor you add later starts with the normal desktop. Right-click it, *Configure Desktop and Wallpaper*, and set *Layout* to *Plectrum Stage*.
 - It stops drawing behind a maximised window and lets the sound card sleep when nothing plays.
+- While the volume meters are on screen, KDE's own volume popup is switched off, so the number does not show twice. It comes back a moment after you stop scrolling. The volume keys keep KDE's popup.
+- The *music* meter changes the volume of the player that is playing, if it lets other apps do that (Plectrum's own player, Spotify and most others do). Otherwise it shows a dash.
 - `--taps` installs a locked-down system service. It tells your session that a key was pressed and whether it was space, Enter or Backspace, never which letter. It is silent on the lock screen, and nothing is stored.
 
 ## Undo

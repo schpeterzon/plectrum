@@ -9,6 +9,7 @@ Item {
     property double npStamp: 0
     property var look: null             // the current skin, see band/skin.py
     property var config: ({})
+    property var vol: null              // the speakers: { master: 0-150, off: muted }
     readonly property bool muted: !!config.mute
     signal frame(var f)
     signal message(var m)
@@ -41,6 +42,8 @@ Item {
                     link.config = m;
                 } else if (m.t === "look") {
                     link.look = m.look;
+                } else if (m.t === "vol") {
+                    link.vol = m;
                 }
                 link.message(m);
             }

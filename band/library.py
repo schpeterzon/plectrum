@@ -68,8 +68,36 @@ def _embedded(path):
     return None
 
 
+def beatmap_bg(folder):
+    """The background an osu! beatmap names in its [Events], or None."""
+    try:
+        maps = sorted(n for n in os.listdir(folder) if n.lower().endswith(".osu"))
+    except OSError:
+        return None
+    for n in maps[:4]:
+        try:
+            with open(os.path.join(folder, n), encoding="utf-8-sig", errors="replace") as f:
+                events = False
+                for line in f:
+                    line = line.strip()
+                    if line.startswith("["):
+                        if events:
+                            break
+                        events = line == "[Events]"
+                    elif events and (m := re.match(r'^0\s*,\s*[-\d.]+\s*,\s*"([^"]+)"|^0\s*,\s*[-\d.]+\s*,\s*([^,]+)', line)):
+                        pic = os.path.join(folder, (m.group(1) or m.group(2)).strip().replace("\\", "/"))
+                        if os.path.isfile(pic):
+                            return pic
+        except OSError:
+            continue
+    return None
+
+
 def art_for(path):
-    """Path of an image for this track, or None."""
+    """Path of an image for this track, or None. An osu! beatmap's own background comes first."""
+    bg = beatmap_bg(os.path.dirname(path))
+    if bg:
+        return bg
     out = os.path.join(CACHE, "art", hashlib.sha1(path.encode("utf-8", "replace")).hexdigest())
     if os.path.exists(out):
         return out

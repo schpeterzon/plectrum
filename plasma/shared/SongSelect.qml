@@ -16,7 +16,7 @@ Item {
     property string hint: ""
     property string note: ""                    // "214 apps"
     property string empty: ""
-    property var describe: (m, i) => ({})       // { title, sub, icon, art, tag, facts: [[name, value]], on }
+    property var describe: (m, i) => ({})       // { title, sub, icon, art, wide, tag, facts: [[name, value]], on }
     property var subsOf: (m, i) => []           // [{ text }]
     property alias text: search.text
     readonly property alias input: search
@@ -87,9 +87,9 @@ Item {
         Image {
             id: picture
             anchors { right: parent.right; rightMargin: 84 * page.u; verticalCenter: parent.verticalCenter }
-            width: 200 * page.u; height: width
+            width: (page.info && page.info.wide ? 320 : 200) * page.u; height: (page.info && page.info.wide ? 180 : 200) * page.u
             source: page.info && page.info.art || ""
-            sourceSize: Qt.size(400, 400)
+            sourceSize: Qt.size(640, 400)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
         }

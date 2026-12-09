@@ -13,6 +13,7 @@ Run without arguments it is the daemon (started by plectrum-band.service). Other
 import configparser
 import json
 import os
+import queue
 import signal
 import subprocess
 import sys
@@ -27,6 +28,7 @@ from gi.repository import Gio, GLib  # noqa: E402
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "plectrum")
 RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "plectrum")
+OSD_NOTE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "plectrum", "volume-osd")
 TAPS = "/run/plectrum-taps/sock"
 BUS = "org.plectrum.Band"
 XML = f"""<node><interface name="{BUS}">
@@ -57,6 +59,16 @@ DEFAULTS = {
 
 SKIN_GAIN = 1.5
 ENGLISH = dict(os.environ, LC_ALL="C")
+
+
+def kconfig(how, key, value=""):
+    """[General] of plasmaparc, the settings of KDE's sound applet and its popups."""
+    args = {"read": ["kreadconfig6"], "write": ["kwriteconfig6", "--notify"], "delete": ["kwriteconfig6", "--notify", "--delete"]}[how]
+    args += ["--file", "plasmaparc", "--group", "General", "--key", key] + ([value] if how == "write" else [])
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
 
 
 def pactl(*args):
@@ -93,6 +105,11 @@ class Band:
         self.locked = False
         self.np = None
         self.np_dirty = threading.Event()
+        self.master = None              # the speakers' volume, see read_master
+        self.vol_lock = threading.Lock()
+        self.wide = (None, False)        # (path, is_beatmap)
+        self.osd_lock, self.osd_timer = threading.Lock(), None
+        self.art_wants = queue.LifoQueue()
 
         house = os.path.join(HOME, "music", "Open Tuning.opus")
         self.house = {"path": house, "title": "Open Tuning", "artist": "Plectrum",
@@ -142,9 +159,10 @@ class Band:
         return cfg
 
     def run(self):
+        self.unhush_osd()           # left hushed by a Plectrum that stopped in between
         for t in (self.mixer, self.ears, self.wire):
             t.start()
-        for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps):
+        for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps, self.art_worker):
             threading.Thread(target=fn, daemon=True, name=fn.__name__).start()
         self.lib.scan()
         self.greet()
@@ -152,6 +170,7 @@ class Band:
         for s in (signal.SIGTERM, signal.SIGINT):
             signal.signal(s, lambda *_: loop.quit())
         loop.run()
+        self.unhush_osd()
         self.farewell()
         self.juke.quit()
 
@@ -290,9 +309,63 @@ class Band:
         self.inst.set_key(*key)
         self.np_dirty.set()
 
+    def read_master(self):
+        """The speakers' volume in percent and whether they are muted, as the desktop's volume meter shows them."""
+        out, mute = pactl("get-sink-volume", "@DEFAULT_SINK@"), pactl("get-sink-mute", "@DEFAULT_SINK@")
+        if "%" not in out:
+            return None
+        return {"t": "vol", "master": int(out.split("%")[0].split()[-1]), "off": "yes" in mute.lower()}
+
+    def set_master(self, percent):
+        self.hush_osd()
+        pactl("set-sink-volume", "@DEFAULT_SINK@", f"{percent}%")
+        if percent > 0:
+            pactl("set-sink-mute", "@DEFAULT_SINK@", "0")
+
+    def hush_osd(self):
+        """KDE shows its own volume popup for every change, ours too (and one for muting). While the desktop's meters are up it would show
+        the same number twice, so its setting is off until the scrolling stops, then back as it was. A note in
+        ~/.local/state remembers the old value, should we stop in between."""
+        with self.osd_lock:
+            if self.osd_timer:
+                self.osd_timer.cancel()
+            elif not os.path.exists(OSD_NOTE):
+                was = {k: kconfig("read", k).strip() for k in ("VolumeOsd", "MuteOsd")}
+                os.makedirs(os.path.dirname(OSD_NOTE), exist_ok=True)
+                with open(OSD_NOTE, "w") as f:
+                    json.dump(was, f)
+                for k in was:
+                    kconfig("write", k, "false")
+            self.osd_timer = threading.Timer(1.5, self.unhush_osd)
+            self.osd_timer.daemon = True
+            self.osd_timer.start()
+
+    def unhush_osd(self):
+        with self.osd_lock:
+            self.osd_timer = None
+            try:
+                with open(OSD_NOTE) as f:
+                    was = json.load(f)
+            except (OSError, ValueError):
+                return
+            for k, v in was.items():
+                kconfig("write", k, v) if v else kconfig("delete", k)
+            os.remove(OSD_NOTE)
+
+    def set_music(self, percent):
+        """The music: the player that is playing, ours or another app's."""
+        name, _p = self.players.active()
+        if name:
+            self.players.set_volume(name, percent / 100)
+        if not name or name.endswith(".plectrum"):
+            self.juke.set_volume(percent)
+            self.save("music_volume", str(percent))
+        self.sound("volume", percent // 7, gap=0.05)
+
     def follow_audio(self):
         """Re-attach when the default output changes; play a scale when its volume does."""
         sink, level = pactl("get-default-sink").strip(), None
+        self.master = self.read_master()
         while True:
             try:
                 p = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True, env=ENGLISH)
@@ -308,13 +381,17 @@ class Band:
                     if new != sink:
                         sink, level = new, None
                         self.ears.reopen()
-                elif "'change' on sink #" in line and self.cfg.getboolean("volume_scale"):
-                    out = pactl("get-sink-volume", "@DEFAULT_SINK@")
-                    if "%" in out:
-                        new = int(out.split("%")[0].split()[-1])
-                        if level is not None and new != level:
-                            self.sound("volume", new // 7, gap=0.05)
-                        level = new
+                        self.master = self.read_master()
+                        if self.master:
+                            self.wire.cast(self.master)
+                elif "'change' on sink #" in line:
+                    now = self.read_master()
+                    if now and now != self.master:
+                        self.master = now
+                        self.wire.cast(now)
+                        if level is not None and now["master"] != level and self.cfg.getboolean("volume_scale"):
+                            self.sound("volume", now["master"] // 7, gap=0.05)
+                    level = now["master"] if now else level
             self.watching = False
             self.ears.wake()
             time.sleep(3)
@@ -375,11 +452,20 @@ class Band:
             if np:
                 np["key"] = key_label(self.key)
                 np["house"] = np["ours"] and self.juke.track is not None and "key" in self.juke.track
+                np["wide"] = np["ours"] and self.is_beatmap(self.juke.track)
                 if changed and np["playing"]:   # not every poll: the player may be a phone
                     self.ears.wake()
             self.np = np
             if changed or np:
                 self.wire.cast({"t": "np", "np": np})
+
+    def is_beatmap(self, track):
+        """Is this a song from an osu! beatmap with a background? That picture fills the screen, a cover would not."""
+        from library import beatmap_bg
+        path = (track or {}).get("path")
+        if path and self.wide[0] != path:
+            self.wide = (path, bool(beatmap_bg(os.path.dirname(path))))
+        return bool(path) and self.wide[1]
 
     def on_other_player(self, name):
         """Spotify, a browser tab...: our own music makes way."""
@@ -394,6 +480,24 @@ class Band:
                "tracks": [[t["title"], t["artist"], t["len"], t.get("src") or "Music"] for t in ours],
                "away": [[a["title"], a["artist"], a["app"], a["art"], a["icon"], a["when"]] for a in away]}
         client.send(msg) if client else self.wire.cast(msg)
+
+    def art_worker(self):
+        """Pictures for the song list, one at a time and the newest wish first, so the rows on screen come before those scrolled past."""
+        from library import art_for, beatmap_bg
+        from urllib.parse import quote
+        while True:
+            client, i, track = self.art_wants.get()
+            try:
+                bg = beatmap_bg(os.path.dirname(track["path"]))
+                art = bg or art_for(track["path"])
+            except Exception:       # one odd file must not end the pictures for good
+                bg = art = None
+            client.send({"t": "art", "i": i, "art": "file://" + quote(art) if art else "", "wide": bool(bg)})
+
+    def set_volume(self, which, v):
+        with self.vol_lock:          # in the order they were asked for
+            {"master": self.set_master, "music": self.set_music, "effects": lambda v: self.setting("volume", min(100, v)),
+             "mute": lambda _v: (self.hush_osd(), pactl("set-sink-mute", "@DEFAULT_SINK@", "toggle"))}[which](v)
 
     def play_elsewhere(self, item):
         """Back to the app it came from: Spotify by its link, a web page in the browser, a file right here."""
@@ -447,6 +551,8 @@ class Band:
             client.send({"t": "np", "np": self.np})
             client.send({"t": "look", "look": self.look})
             client.send(self.config_message())
+            if self.master:
+                client.send(self.master)
         elif c == "player":
             self.control(str(m.get("do")), float(m.get("pos", 0)))
         elif c == "use":
@@ -472,6 +578,14 @@ class Band:
             self.juke.shuffle = bool(m.get("on"))
         elif c == "mute":
             self.set_mute(bool(m.get("on")))
+        elif c == "vol":            # the volume meters on the desktop
+            which, v = str(m.get("k")), max(0, min(150, int(m.get("v", 0))))
+            if which in ("master", "music", "effects", "mute"):
+                threading.Thread(target=self.set_volume, args=(which, v), daemon=True).start()
+        elif c == "art":            # the picture of a song in the list, when it is picked
+            i, ours = int(m.get("i", -1)), self.listed[0]
+            if 0 <= i < len(ours):
+                self.art_wants.put((client, i, ours[i]))
         elif c == "winddown":
             threading.Thread(target=self.juke.wind_down, daemon=True).start()
             self.sound("goodbye")
@@ -497,7 +611,7 @@ class Band:
             self.sound("error")
 
     def control(self, what, pos=0.0):
-        if not self.players.control(what, pos) and what in ("toggle", "next"):
+        if not self.players.control(what, pos) and what in ("toggle", "next", "play"):
             threading.Thread(target=self.juke.next, daemon=True).start()
 
     def set_mute(self, on):
