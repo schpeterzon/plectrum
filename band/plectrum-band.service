@@ -1,0 +1,13 @@
+[Unit]
+Description=Plectrum (music, visualiser and desktop sounds)
+PartOf=graphical-session.target
+After=graphical-session.target pipewire-pulse.service pulseaudio.service
+
+[Service]
+ExecStart=/usr/bin/env python3 %h/.local/share/plectrum/band/main.py
+Restart=on-failure
+RestartSec=3
+Slice=session.slice
+
+[Install]
+WantedBy=graphical-session.target

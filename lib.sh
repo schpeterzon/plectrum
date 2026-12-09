@@ -1,0 +1,57 @@
+# shared by install.sh, apply.sh, uninstall.sh and the `plectrum` command
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+HOME_P="$DATA/plectrum"
+UNDO="$HOME_P/undo.tsv"
+LAYOUT="plasma-org.kde.plasma.desktop-appletsrc"
+# Plasma keeps the global theme's defaults here; without it KDE's tools misread the current settings
+case ":${XDG_CONFIG_DIRS:-}:" in *kdedefaults*) ;; *) export XDG_CONFIG_DIRS="$CONF/kdedefaults:${XDG_CONFIG_DIRS:-/etc/xdg}" ;; esac
+have() { command -v "$1" >/dev/null 2>&1; }
+say() { printf '\033[1;33m•\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+
+in_plasma() { busctl --user status org.kde.plasmashell >/dev/null 2>&1; }
+
+# the value in the user's own file (not inherited defaults); fails if it is not set there
+rawget() { awk -v g="$2" -v k="$3" '$0==g{s=1;next} /^\[/{s=0} s&&index($0,k"=")==1{print substr($0,length(k)+2);f=1;exit} END{exit !f}' "$CONF/$1" 2>/dev/null; }
+
+write() {   # file "[Group][Sub]" key value | --delete
+    local a=() g rest="$2"
+    while [ -n "$rest" ]; do g="${rest#\[}"; a+=(--group "${g%%\]*}"); rest="${g#*\]}"; done
+    kwriteconfig6 --file "$1" "${a[@]}" --key "$3" -- "$4"
+}
+# kwriteconfig6 --delete would leave a marker that hides the distribution's own default, so drop the line (and an emptied group)
+unset_key() {
+    local f="$CONF/$1"; [ -f "$f" ] || return 0
+    awk -v g="$2" -v k="$3" 'function flush() { if (head != "" && (body != "" || head != g)) printf "%s\n%s", head, body; else if (head == "") printf "%s", body; head = body = "" }
+        /^\[/ { flush(); head = $0; next } head == g && (index($0, k "=") == 1 || index($0, k "[") == 1) { next } { if (!(head == g && body == "" && $0 == "")) body = body $0 "\n" } END { flush() }' "$f" >"$f.plectrum" \
+        && cat "$f.plectrum" >"$f"; rm -f "$f.plectrum"; [ -s "$f" ] || rm -f "$f"
+}
+
+note() {    # remember the old value, the first time only
+    local old
+    if ! grep -qsF "$(printf '%s\t%s\t%s\t' "$1" "$2" "$3")" "$UNDO"; then
+        if old=$(rawget "$1" "$2" "$3"); then printf '%s\t%s\t%s\t=%s\n' "$1" "$2" "$3" "$old" >>"$UNDO"
+        else printf '%s\t%s\t%s\t-\n' "$1" "$2" "$3" >>"$UNDO"; fi
+    fi
+}
+setk() { note "$@"; write "$@"; }
+
+shell_js() { busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$1" >/dev/null 2>&1; }
+shell_stop() {
+    if systemctl --user -q is-active plasma-plasmashell.service 2>/dev/null; then systemctl --user stop plasma-plasmashell.service
+    else kquitapp6 plasmashell >/dev/null 2>&1; fi
+    for _ in $(seq 40); do in_plasma || return 0; sleep 0.25; done
+}
+shell_start() {
+    rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}"/plasmashell/qmlcache
+    systemctl --user reset-failed plasma-plasmashell.service 2>/dev/null
+    systemctl --user start plasma-plasmashell.service 2>/dev/null || (setsid kstart plasmashell >/dev/null 2>&1 &)
+    for _ in $(seq 60); do in_plasma && return 0; sleep 0.25; done
+}
+kwin_call() { busctl --user call org.kde.KWin "$@" >/dev/null 2>&1; }
+refresh() {
+    kwin_call /KWin org.kde.KWin reconfigure
+    busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 1 0 2>/dev/null     # fonts
+    busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 2 0 2>/dev/null     # widget colours
+}

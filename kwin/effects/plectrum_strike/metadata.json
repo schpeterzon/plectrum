@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "Appearance",
+        "Description": "Windows spring open like a struck string and drop away when closed",
+        "EnabledByDefault": false,
+        "Id": "plectrum_strike",
+        "License": "GPL-2.0-or-later",
+        "Name": "Plectrum Strike"
+    },
+    "X-KDE-Ordering": 60,
+    "X-KWin-Exclusive-Category": "toplevel-open-close-animation",
+    "X-Plasma-API": "javascript"
+}

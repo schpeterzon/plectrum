@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "Multimedia",
+        "Description": "Mini player with live strings, typing streak and desktop-sound controls",
+        "Icon": "plectrum",
+        "Id": "org.plectrum.strings",
+        "License": "MIT",
+        "Name": "Plectrum Strings",
+        "Version": "2.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

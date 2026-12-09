@@ -1,0 +1,152 @@
+"""Finds your music and its cover art."""
+import hashlib
+import json
+import os
+import re
+import threading
+import time
+
+try:
+    import mutagen
+except ImportError:
+    mutagen = None
+
+AUDIO = {".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wav", ".wma", ".aiff", ".ape", ".wv"}
+COVERS = ("cover", "folder", "front", "album", "artwork", "bg", "background")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "plectrum")
+
+
+def _first(tags, *names):
+    for n in names:
+        v = tags.get(n)
+        if v:
+            return str(v[0] if isinstance(v, (list, tuple)) else v).strip()
+    return ""
+
+
+def describe(path):
+    """Tags if there are any, otherwise an educated guess from the file name."""
+    title = artist = album = ""
+    length = 0
+    if mutagen:
+        try:
+            f = mutagen.File(path, easy=True)
+            if f is not None:
+                tags = f.tags or {}
+                title, artist, album = (_first(tags, k) for k in ("title", "artist", "album"))
+                length = round(getattr(f.info, "length", 0) or 0)
+        except Exception:       # damaged files must not stop the scan
+            pass
+    if not title:
+        stem = re.sub(r"^\d{1,3}[\s._-]+", "", os.path.splitext(os.path.basename(path))[0]).replace("_", " ")
+        left, dash, right = stem.partition(" - ")
+        title, artist = (right, artist or left) if dash else (stem, artist)
+        if title.lower() in ("audio", "song", "track", "music"):
+            title = os.path.basename(os.path.dirname(path))
+    return {"path": path, "title": title.strip(), "artist": artist.strip(), "album": album, "len": length}
+
+
+def _embedded(path):
+    f = mutagen.File(path)
+    if f is None:
+        return None
+    if getattr(f, "pictures", None):
+        return f.pictures[0].data
+    tags = f.tags or {}
+    for k in tags.keys():
+        if k.startswith("APIC"):
+            return tags[k].data
+    if tags.get("covr"):
+        return bytes(tags["covr"][0])
+    if tags.get("metadata_block_picture"):
+        import base64
+        from mutagen.flac import Picture
+        return Picture(base64.b64decode(tags["metadata_block_picture"][0])).data
+    return None
+
+
+def art_for(path):
+    """Path of an image for this track, or None."""
+    out = os.path.join(CACHE, "art", hashlib.sha1(path.encode("utf-8", "replace")).hexdigest())
+    if os.path.exists(out):
+        return out
+    if mutagen:
+        try:
+            data = _embedded(path)
+        except Exception:
+            data = None
+        if data:
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with open(out + ".tmp", "wb") as f:
+                f.write(data)
+            os.replace(out + ".tmp", out)
+            return out
+    folder = os.path.dirname(path)
+    try:
+        pics = [n for n in sorted(os.listdir(folder)) if n.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))]
+    except OSError:
+        return None
+    for want in COVERS:
+        for n in pics:
+            if want in n.lower():
+                return os.path.join(folder, n)
+    return os.path.join(folder, pics[0]) if pics else None
+
+
+class Library:
+    def __init__(self, folders, on_update):
+        self.folders, self.on_update = folders, on_update
+        self.tracks = []
+        self.scanning = threading.Lock()
+        self.file = os.path.join(CACHE, "library.json")
+        try:
+            with open(self.file) as f:
+                self.known = json.load(f)
+        except (OSError, ValueError):
+            self.known = {}
+
+    def scan(self):
+        if self.scanning.acquire(blocking=False):
+            threading.Thread(target=self._scan_once, daemon=True, name="library").start()
+
+    def _scan_once(self):
+        try:
+            self._scan()
+        finally:
+            self.scanning.release()
+
+    def _scan(self):
+        found, seen, told = [], {}, time.monotonic()
+        for root in self.folders:
+            for folder, dirs, files in os.walk(os.path.expanduser(root)):
+                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                for n in sorted(files):
+                    if os.path.splitext(n)[1].lower() not in AUDIO or len(found) >= 30000:
+                        continue
+                    path = os.path.join(folder, n)
+                    try:
+                        st = os.stat(path)
+                    except OSError:
+                        continue
+                    if st.st_size < 120_000:        # sound effects, not songs
+                        continue
+                    old = self.known.get(path)
+                    info = old if old and old.get("mtime") == int(st.st_mtime) else \
+                        dict(describe(path), mtime=int(st.st_mtime))
+                    seen[path] = info
+                    found.append(info)
+                    if time.monotonic() - told > 2 and len(found) > len(self.tracks):
+                        told = time.monotonic()
+                        self._publish(found)
+        self._publish(found)
+        self.known = seen
+        os.makedirs(CACHE, exist_ok=True)
+        with open(self.file + ".tmp", "w") as f:
+            json.dump(seen, f)
+        os.replace(self.file + ".tmp", self.file)
+
+    def _publish(self, found):
+        tracks = sorted(found, key=lambda t: (t["artist"].lower(), t["album"].lower(), t["path"]))
+        if tracks != self.tracks:
+            self.tracks = tracks
+            self.on_update()

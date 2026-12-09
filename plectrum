@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# plectrum play|pause|next|prev|mute|unmute|volume N|status|finish NAME|uninstall
+P="${XDG_DATA_HOME:-$HOME/.local/share}/plectrum"
+case "${1:-}" in
+    finish) exec bash "$P/apply.sh" "${2:-sunburst}" --finish-only ;;
+    uninstall) exec bash "$P/uninstall.sh" ;;
+    ""|-h|--help|help) sed -n '2s/^# /usage: /p' "$0"; echo "finishes: sunburst, surf, midnight, bubblegum" ;;
+    *) exec python3 "$P/band/main.py" "$@" ;;
+esac

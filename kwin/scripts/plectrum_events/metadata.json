@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "",
+        "Description": "Lets Plectrum play a note when windows open, close, minimise or maximise",
+        "EnabledByDefault": false,
+        "Id": "plectrum_events",
+        "License": "MIT",
+        "Name": "Plectrum Window Sounds"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

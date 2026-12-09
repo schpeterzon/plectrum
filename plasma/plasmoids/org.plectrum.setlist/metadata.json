@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "Application Launchers",
+        "Description": "Full-screen launcher: type, strum, launch",
+        "Icon": "plectrum",
+        "Id": "org.plectrum.setlist",
+        "License": "MIT",
+        "Name": "Plectrum Setlist",
+        "Version": "2.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": ["org.kde.plasma.launchermenu"]
+}

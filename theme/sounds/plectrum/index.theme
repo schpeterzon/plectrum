@@ -1,0 +1,8 @@
+[Sound Theme]
+Name=Plectrum
+Comment=Plucked strings
+Inherits=freedesktop
+Directories=stereo
+
+[stereo]
+OutputProfile=stereo
