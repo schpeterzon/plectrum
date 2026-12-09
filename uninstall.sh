@@ -11,9 +11,29 @@ if [ -f /etc/systemd/system/plectrum-taps.service ]; then
     sudo rm -rf /etc/systemd/system/plectrum-taps.service /usr/local/lib/plectrum; sudo systemctl daemon-reload
 fi
 say "Putting your settings back"
+# kitty and zsh: take out our lines; a file we made and you never added to goes too
+k="$CONF/kitty/kitty.conf"
+if [ -f "$k" ]; then
+    # drop the two lines and the blank line apply.sh put before them
+    awk -v inc="include $HOME_P/terminal/kitty.conf" -v mark="# plectrum: the colours of your osu! skin (plectrum uninstall removes these lines)" '
+        $0 == mark || $0 == inc {if (n && lines[n] == "") n--; next} {lines[++n] = $0} END {for (i = 1; i <= n; i++) print lines[i]}' "$k" >"$k.plectrum" && cat "$k.plectrum" >"$k"
+    rm -f "$k.plectrum"
+    [ -f "$HOME_P/kitty.made" ] && ! grep -q '[^[:space:]]' "$k" && rm -f "$k" && rmdir "$CONF/kitty" 2>/dev/null
+    pkill -USR1 -x kitty 2>/dev/null
+fi
+z="${ZDOTDIR:-$HOME}/.zshrc"
+if [ -f "$z" ]; then
+    grep -vF -e "$HOME_P/shell/" -e "# Made by Plectrum because there was no .zshrc" "$z" >"$z.plectrum"; cat "$z.plectrum" >"$z"; rm -f "$z.plectrum"
+    [ -f "$HOME_P/zshrc.made" ] && ! grep -q '[^[:space:]]' "$z" && rm -f "$z"
+fi
+if [ -f "$HOME_P/old-shell" ] && [ "$(basename "$(getent passwd "$(id -un)" | cut -d: -f7)")" = zsh ]; then
+    say "Giving you back $(cat "$HOME_P/old-shell") as your shell (needs sudo)"
+    sudo usermod -s "$(cat "$HOME_P/old-shell")" "$(id -un)"
+fi
 # only if somebody picked Plectrum in System Settings, under Global Theme
 [ -n "$live" ] && [ "$(rawget kdeglobals "[KDE]" LookAndFeelPackage)" = org.plectrum.desktop ] && plasma-apply-lookandfeel -a "$(cat "$HOME_P/old-global" 2>/dev/null || echo org.kde.breeze.desktop)" >/dev/null 2>&1
 [ -n "$live" ] && [ -f "$HOME_P/old-scheme" ] && plasma-apply-colorscheme "$(cat "$HOME_P/old-scheme")" >/dev/null 2>&1
+[ -f "$HOME_P/old-scheme.unset" ] && unset_key kdeglobals "[General]" ColorScheme     # it was never set: leave it unset
 # ask KDE for the old pointer first, so GTK apps hear about it too
 cursor=$(sed -n 's/^kcminputrc\t\[Mouse\]\tcursorTheme\t=//p' "$UNDO" 2>/dev/null)
 [ -n "$cursor" ] || cursor=$(CONF="$CONF/kdedefaults" rawget kcminputrc "[Mouse]" cursorTheme || echo breeze_cursors)
@@ -37,10 +57,11 @@ if [ -f "$HOME_P/views.before" ]; then     # panel size, auto-hide and so on
     { awk -v want=0 "$views" "$CONF/plasmashellrc"; awk -v want=1 "$views" "$HOME_P/views.before"; } >"$HOME_P/views.new" 2>/dev/null && cat "$HOME_P/views.new" >"$CONF/plasmashellrc"
 fi
 rm -rf "$DATA"/plasma/plasmoids/org.plectrum.* "$DATA/plasma/look-and-feel/org.plectrum.desktop" "$DATA/plasma/desktoptheme/plectrum" "$DATA"/aurorae/themes/plectrum-* \
-    "$DATA"/color-schemes/Plectrum*.colors "$DATA"/konsole/Plectrum* "$HOME/.icons/Plectrum" "$DATA/icons/hicolor/scalable/apps/plectrum.svg" "$DATA/sounds/plectrum" "$DATA/fonts/plectrum" \
-    "$DATA/kwin/effects/plectrum_strike" "$DATA/kwin/scripts/plectrum_events" "$CONF/systemd/user/plectrum-band.service" "$CONF/autostart/plectrum-setup.desktop" \
-    "$CONF/plectrum" "${XDG_CACHE_HOME:-$HOME/.cache}/plectrum" "$HOME/.local/bin/plectrum" "$HOME_P"
+    "$DATA"/color-schemes/Plectrum*.colors "$DATA"/konsole/Plectrum* "$HOME"/.icons/Plectrum* "$DATA/icons/hicolor/scalable/apps/plectrum.svg" "$DATA/sounds/plectrum" "$DATA/fonts/plectrum" \
+    "$DATA/mime/packages/plectrum-osk.xml" "$DATA/applications/plectrum-skin.desktop" "$DATA/kwin/effects/plectrum_strike" "$DATA/kwin/scripts/plectrum_events" "$CONF/systemd/user/plectrum-band.service" "$CONF/autostart/plectrum-setup.desktop" \
+    "$CONF/plectrum" "${XDG_CACHE_HOME:-$HOME/.cache}/plectrum" "${XDG_STATE_HOME:-$HOME/.local/state}/plectrum" "$HOME/.local/bin/plectrum" "$HOME_P"
 fc-cache "$DATA/fonts" >/dev/null 2>&1
+update-mime-database "$DATA/mime" >/dev/null 2>&1; update-desktop-database "$DATA/applications" >/dev/null 2>&1
 systemctl --user daemon-reload
 [ -n "$live" ] && shell_start
 say "Plectrum is gone. Log out and back in to finish. The packages it installed (mpv and a few libraries) are still there."

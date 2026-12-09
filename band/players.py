@@ -8,10 +8,19 @@ PATH = "/org/mpris/MediaPlayer2"
 PROPS = "org.freedesktop.DBus.Properties"
 
 
+OURS = PREFIX + ".plectrum"
+
+
+def elsewhere(name):
+    """A player on another device (KDE Connect mirrors your phone): it does not share our speakers."""
+    return "kdeconnect" in name.lower()
+
+
 class Players:
-    def __init__(self, on_change):
-        self.on_change = on_change
-        self.players = {}           # bus name -> {"owner", "props", "id", "since"}
+    def __init__(self, on_change, on_start=lambda name: None):
+        self.on_change, self.on_start = on_change, on_start
+        self.players = {}           # bus name -> {"name", "owner", "props", "id", "since"}
+        self.pin = None             # (bus name, when): somebody picked this player by hand
         # a private connection, so our own jukebox looks like any other player
         self.bus = Gio.DBusConnection.new_for_address_sync(
             Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION),
@@ -36,7 +45,7 @@ class Players:
         self.on_change()
 
     def _add(self, name):
-        p = self.players[name] = {"owner": None, "props": {}, "id": name[len(PREFIX) + 1:].split(".")[0], "since": 0}
+        p = self.players[name] = {"name": name, "owner": None, "props": {}, "id": name[len(PREFIX) + 1:].split(".")[0], "since": 0, "entry": ""}
 
         def got(_src, res, kind):
             try:
@@ -47,14 +56,18 @@ class Players:
                 p["owner"] = r
             elif kind == "id":
                 p["id"] = r
+            elif kind == "entry":
+                p["entry"] = r
             else:
                 p["props"].update(r)
                 if r.get("PlaybackStatus") == "Playing":
                     p["since"] = time.monotonic()
+                    self._started(name)
                 self.on_change()
         for dest, path, iface, method, args, kind in (
                 ("org.freedesktop.DBus", "/", "org.freedesktop.DBus", "GetNameOwner", ("(s)", (name,)), "owner"),
                 (name, PATH, PROPS, "Get", ("(ss)", (PREFIX, "Identity")), "id"),
+                (name, PATH, PROPS, "Get", ("(ss)", (PREFIX, "DesktopEntry")), "entry"),
                 (name, PATH, PROPS, "GetAll", ("(s)", (PREFIX + ".Player",)), "props")):
             self.bus.call(dest, path, iface, method, GLib.Variant(*args), None, 0, 2000, None, got, kind)
 
@@ -68,13 +81,40 @@ class Players:
                 p["props"].update(changed)
                 if changed.get("PlaybackStatus") == "Playing" and was != "Playing":
                     p["since"] = time.monotonic()
+                    self._started(p["name"])
         self.on_change()
 
+    def _started(self, name):
+        if name != OURS and not elsewhere(name):
+            self.on_start(name)
+
     def active(self):
-        """(bus name, player): whoever pressed play last, else whoever is paused with a song."""
+        """(bus name, player): the one picked by hand until another starts playing; else whoever pressed play
+        last, else whoever is paused with a song."""
         live = [(n, p) for n, p in self.players.items() if p["props"].get("Metadata")]
+        if self.pin:
+            name, when = self.pin
+            p = self.players.get(name)
+            if p and p["props"].get("Metadata") and not any(q["since"] > when for _, q in live if q is not p):
+                return name, p
+            self.pin = None
         return max(live, key=lambda np: (np[1]["props"].get("PlaybackStatus") == "Playing", np[1]["since"]),
                    default=(None, None))
+
+    def use(self, name):
+        if name in self.players:
+            self.pin = (name, time.monotonic())
+            self.on_change()
+
+    def others(self, but):
+        """The other players with something loaded, for the switcher."""
+        out = []
+        for n, p in sorted(self.players.items()):
+            md = p["props"].get("Metadata") or {}
+            if n != but and (md.get("xesam:title") or md.get("xesam:url")):
+                out.append({"name": n, "id": p["id"], "title": md.get("xesam:title") or "",
+                            "playing": p["props"].get("PlaybackStatus") == "Playing"})
+        return out
 
     def now_playing(self):
         name, p = self.active()
@@ -94,8 +134,31 @@ class Players:
         return {"title": title, "artist": ", ".join(artist) if isinstance(artist, list) else str(artist),
                 "album": md.get("xesam:album") or "", "art": md.get("mpris:artUrl") or "", "player": p["id"],
                 "playing": p["props"].get("PlaybackStatus") == "Playing", "len": (md.get("mpris:length") or 0) / 1e6,
-                "pos": pos, "seek": bool(p["props"].get("CanSeek", True)), "track": str(md.get("mpris:trackid") or ""),
-                "next": bool(p["props"].get("CanGoNext", True)), "ours": name == PREFIX + ".plectrum"}
+                "pos": pos, "seek": bool(p["props"].get("CanSeek", True)), "track": str(md.get("mpris:trackid") or ""), "url": str(md.get("xesam:url") or ""),
+                "next": bool(p["props"].get("CanGoNext", True)), "ours": name == OURS, "name": name,
+                "others": self.others(name)}
+
+    def app(self, name):
+        """{"name", "icon", "entry"} of a player, for the song list."""
+        p = self.players.get(name) or {}
+        entry, icon = p.get("entry") or "", ""
+        if entry:
+            try:
+                info = Gio.DesktopAppInfo.new(entry + ".desktop")
+                icon = info.get_icon().to_string() if info and info.get_icon() else ""
+            except (TypeError, GLib.Error):
+                pass
+        return {"name": p.get("id") or "", "icon": icon or entry, "entry": entry}
+
+    def find(self, word):
+        """Bus name of a running player whose name has this word in it."""
+        return next((n for n in self.players if word in n.lower()), None)
+
+    def open_uri(self, name, uri):
+        self.bus.call(name, PATH, PREFIX + ".Player", "OpenUri", GLib.Variant("(s)", (uri,)), None, 0, 3000, None, None)
+
+    def status(self, name):
+        return (self.players.get(name) or {}).get("props", {}).get("PlaybackStatus")
 
     def control(self, what, pos=0):
         name, p = self.active()

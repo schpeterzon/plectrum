@@ -185,6 +185,17 @@ class Jukebox:
             self.mpv.cmd("set_property", "speed", 1.0)
             self.mpv.cmd("set_property", "volume", self.volume)
 
+    def step_aside(self, seconds=0.45):
+        """Another app started playing: fade out and pause, like any polite player."""
+        with self.lock:
+            if not (self.mpv and self.status == "Playing"):
+                return
+            for i in range(1, 10):
+                self.mpv.cmd("set_property", "volume", self.volume * (1 - i / 9) ** 2)
+                time.sleep(seconds / 9)
+            self._pause(True)
+            self.mpv.cmd("set_property", "volume", self.volume)
+
     def quit(self):
         if self.mpv:
             self.mpv.proc.terminate()

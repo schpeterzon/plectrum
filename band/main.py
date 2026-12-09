@@ -6,6 +6,8 @@ Run without arguments it is the daemon (started by plectrum-band.service). Other
     plectrum play | pause | next | prev      control whatever is playing
     plectrum mute | unmute                   desktop sounds off / on
     plectrum volume 0-100                    loudness of desktop sounds
+    plectrum skins                           the osu! skins it can find
+    plectrum skin NAME | FILE.osk | random   change the skin ("plectrum skin default" goes back)
     plectrum status
 """
 import configparser
@@ -32,6 +34,7 @@ XML = f"""<node><interface name="{BUS}">
 <method name="Control"><arg type="s" direction="in"/></method>
 <method name="Mute"><arg type="b" direction="in"/></method>
 <method name="Volume"><arg type="i" direction="in"/></method>
+<method name="Skin"/>
 <method name="Status"><arg type="s" direction="out"/></method>
 <method name="Next"><arg type="s" direction="in"/><arg type="b" direction="in"/><arg type="s" direction="out"/></method>
 <method name="Send"><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
@@ -46,8 +49,13 @@ DEFAULTS = {
     "music": "",                # extra folders, separated by ;  (your Music folder is always included)
     "music_volume": "80",
     "tap_sounds": "yes",        # only matters if you installed with --taps
+    "skins": "",                # extra folders with osu! skins, separated by ;
+    "skin_cursor": "yes",       # let the skin change the pointer too
+    "shell_sounds": "yes",      # zsh: combo-break and combo sounds (read by shell/plectrum.zsh)
+    "other_apps": "yes",        # the song list also shows osu!'s songs, other music apps' folders, Spotify and what other players played
 }
 
+SKIN_GAIN = 1.5
 ENGLISH = dict(os.environ, LC_ALL="C")
 
 
@@ -60,7 +68,7 @@ def pactl(*args):
 
 class Band:
     def __init__(self):
-        from ears import STRINGS, Ears
+        from ears import Ears
         from jukebox import Jukebox
         from library import Library
         from mixer import Mixer
@@ -72,7 +80,6 @@ class Band:
         self.cfgfile = os.path.join(CONF, "band.conf")
         self.cfg = self.read_config()
 
-        self.strings = STRINGS
         self.inst = Instrument()
         self.mixer = Mixer(self.cfg.getfloat("volume") / 100)
         self.mixer.muted = self.cfg.getboolean("mute")
@@ -80,21 +87,32 @@ class Band:
         self.last_sound = {}
         self.key = None
         self.streak = 0
-        self.groove = 0
+        self.look, self.samples = None, {}
+        self.skin_lock = threading.Lock()
+        self.load_look()
         self.locked = False
         self.np = None
         self.np_dirty = threading.Event()
 
         house = os.path.join(HOME, "music", "Open Tuning.opus")
-        self.house = {"path": house, "title": "Open Tuning", "artist": "Plectrum house band",
+        self.house = {"path": house, "title": "Open Tuning", "artist": "Plectrum",
                       "album": "Plectrum", "len": 107, "key": (9, "minor")} if os.path.exists(house) else None
         music = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) or os.path.expanduser("~/Music")
         folders = [f for f in dict.fromkeys([music] + self.cfg["music"].split(";")) if f.strip()]
         if os.path.realpath(music) == os.path.realpath(os.path.expanduser("~")):    # unset xdg dir means $HOME
             folders = folders[1:]
+        folders = [(f.strip(), "Music") for f in folders]
+        self.others = self.cfg.getboolean("other_apps")
+        if self.others:
+            from sources import folders as other_folders
+            folders += other_folders()
         self.lib = Library(folders, self.send_library)
+        from sources import Heard, SpotifyRecent
+        self.heard, self.last_heard = Heard(), None
+        self.spotify = SpotifyRecent(self.send_library)
+        self.listed = ([], [])                  # what the song list was last sent: (ours, elsewhere)
         self.juke = Jukebox(self.lib, self.house, self.cfg.getfloat("music_volume"), RUNTIME)
-        self.players = Players(self.np_dirty.set)
+        self.players = Players(self.np_dirty.set, self.on_other_player)
         self.watching = False           # pactl tells us when an app starts or stops playing
         self.ears = Ears(self.on_frame, self.on_key, lambda: self.mixer.busy,
                          lambda: not self.watching or "Corked: no" in pactl("list", "sink-inputs"))
@@ -134,7 +152,43 @@ class Band:
         for s in (signal.SIGTERM, signal.SIGINT):
             signal.signal(s, lambda *_: loop.quit())
         loop.run()
+        self.farewell()
         self.juke.quit()
+
+    def farewell(self):
+        """The session is ending, however it was left (our leave screen, KDE's menus, a restart): see you next time!
+        Only Plectrum restarting, or the leave screen having said it already, keeps it quiet. The line is played by a
+        separate little unit, so that the session can end (and the next one start) without waiting for us."""
+        if self.mixer.muted or time.monotonic() - self.last_sound.get("goodbye", -99) < 30:
+            return
+        try:       # we are stopped before the session target, so look at what systemd is about to do
+            jobs = subprocess.run(["systemctl", "--user", "list-jobs", "--no-legend", "--plain"],
+                                  capture_output=True, text=True, timeout=2, env=ENGLISH).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return
+        state = next((ln.split()[1] for ln in jobs.splitlines() if len(ln.split()) > 2 and ln.split()[2] == "stop"
+                      and ln.split()[1] in ("graphical-session.target", "plasma-workspace.target", "exit.target", "shutdown.target")), None)
+        if not state:
+            return
+        import numpy as np
+        import wave
+        line = self.samples.get("goodbye")
+        if line is None:
+            line, gain = self.inst.sound("goodbye"), 1.0
+        else:
+            gain = SKIN_GAIN
+        if line is None or not len(line):
+            return
+        path = os.path.join(RUNTIME, "goodbye.wav")
+        try:
+            with wave.open(path, "wb") as w:
+                w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+                w.writeframes((np.clip(line * gain * self.mixer.volume * 0.34, -1, 1) * 32767).astype("<i2").tobytes())
+            subprocess.Popen(["systemd-run", "--user", "--collect", "--quiet", "--", "paplay", "--property=media.role=event", path],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print(f"Session ending ({state}): see you next time", file=sys.stderr, flush=True)
+        except (OSError, ValueError) as e:
+            print(f"No goodbye: {e}", file=sys.stderr)
 
     def greet(self):
         """Once per login, not once per daemon restart."""
@@ -153,6 +207,9 @@ class Band:
             time.sleep(2.5)
             if self.cfg.getboolean("welcome"):
                 self.sound("welcome")
+                if "welcome" not in self.samples:       # a skin's own welcome is usually spoken already
+                    time.sleep(0.55)
+                    self.sound("hello")
             if play:
                 time.sleep(2.2)
                 name, p = self.players.active()
@@ -167,29 +224,48 @@ class Band:
         if gap and now - self.last_sound.get(name, 0) < gap:
             return
         self.last_sound[name] = now
-        self.mixer.play(self.inst.sound(name, arg))
+        own = self.samples.get(f"{name}{arg}", self.samples.get(name))
+        if own is None:
+            self.mixer.play(self.inst.sound(name, arg))
+        elif len(own):                          # an empty file in a skin means silence
+            self.mixer.play(own, SKIN_GAIN)
 
-    def pluck(self, s, vel, loud):
-        s = max(0, min(self.strings - 1, int(s)))
-        vel = max(0.05, min(1.0, float(vel)))
-        note = self.inst.open_strings()[s]
-        self.mixer.play(self.inst.ring(note, 0.6), (0.24 + 0.34 * vel) if loud else (0.16 + 0.12 * vel), (s - 2.5) / 8, s)
-        if not loud:
+    # ------------------------------------------------------------ skins
+    def load_look(self):
+        """Pick up what skin.py built. Widgets get the same file."""
+        import numpy as np
+        try:
+            with open(os.path.join(HOME, "look.json")) as f:
+                look = json.load(f)
+            with np.load(os.path.join(look["dir"], "sounds.npz")) as z:
+                self.samples = {k: z[k].astype(np.float32) / 32767 for k in z.files}
+            self.look = look
+        except (OSError, ValueError, KeyError) as e:
+            print(f"No skin: {e}", file=sys.stderr)
+
+    def skins(self):
+        """The picker's list. Reading a few hundred skins takes a moment, so it happens elsewhere."""
+        r = subprocess.run([sys.executable, os.path.join(HOME, "band", "skin.py"), "list"], capture_output=True, text=True)
+        try:
+            self.wire.cast({"t": "skins", "list": json.loads(r.stdout)})
+        except ValueError:
+            print(r.stderr, file=sys.stderr)
+
+    def use_skin(self, what):
+        """what: an id from the list, "random", or the path of an .osk that was dropped on the desktop"""
+        if not self.skin_lock.acquire(blocking=False):
             return
-        # deliberate strums are graded against the beat of whatever is playing
-        err = self.ears.beat_error()
-        if err is None:
-            return
-        now = time.monotonic()
-        if now - self.last_sound.get("grade", 0) < 0.09:
-            return                              # the other strings of the same strum
-        self.last_sound["grade"] = now
-        ms = err * 1000
-        grade = 2 if abs(ms) < 38 else 1 if abs(ms) < 75 else 0
-        self.groove = self.groove + 1 if grade else 0
-        if self.groove and self.groove % 16 == 0:
-            self.sound("streak")
-        self.wire.cast({"t": "hit", "g": grade, "ms": round(ms), "n": self.groove})
+        try:
+            self.wire.cast({"t": "skinning", "on": True})
+            r = subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--skin", what], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            if r.returncode:
+                self.sound("error")
+                self.wire.cast({"t": "skinning", "on": False, "error": (r.stderr.strip().splitlines() or ["That did not work"])[-1][-200:]})
+            else:
+                self.wire.cast({"t": "skinning", "on": False})
+                self.skins()
+        finally:
+            self.skin_lock.release()
 
     # ------------------------------------------------------------ listening
     def on_clients(self):
@@ -204,8 +280,8 @@ class Band:
         if f is None:
             self.wire.cast({"t": "f", "q": 1}, frames=True)
             return
-        self.wire.cast({"t": "f", "m": (f["m"] * 100).astype(int).tolist(), "p": int(f["p"] * 100),
-                        "e": int(f["e"] * 100), "b": -1 if f["b"] is None else int(f["b"] * 1000),
+        self.wire.cast({"t": "f", "m": None if f["m"] is None else (f["m"] * 255).astype(int).tolist(), "p": int(f["p"] * 100),
+                        "e": min(100, int(f["e"] * 100)), "b": -1 if f["b"] is None else int(f["b"] * 1000),
                         "s": round(self.ears.an.clock.bpm, 1)}, frames=True)
 
     def on_key(self, key):
@@ -293,6 +369,9 @@ class Band:
             if np and (np["title"], np["artist"]) != (old.get("title"), old.get("artist")):
                 self.ears.track_changed()
                 self.key = None
+            if np and np["playing"] and not np["ours"] and self.others and (np["name"], np["title"], np["artist"]) != self.last_heard:
+                self.last_heard = (np["name"], np["title"], np["artist"])
+                self.heard.add(np, self.players.app(np["name"]))
             if np:
                 np["key"] = key_label(self.key)
                 np["house"] = np["ours"] and self.juke.track is not None and "key" in self.juke.track
@@ -302,32 +381,89 @@ class Band:
             if changed or np:
                 self.wire.cast({"t": "np", "np": np})
 
+    def on_other_player(self, name):
+        """Spotify, a browser tab...: our own music makes way."""
+        if self.juke.status == "Playing":
+            threading.Thread(target=self.juke.step_aside, daemon=True, name="step-aside").start()
+
     def send_library(self, client=None):
+        ours = self.juke.queue()[:5000]
+        away = (self.heard.items + self.spotify.items) if self.others else []
+        self.listed = (ours, away)
         msg = {"t": "lib", "mpv": self.juke.available, "shuffle": self.juke.shuffle,
-               "tracks": [[t["title"], t["artist"], t["len"]] for t in self.juke.queue()[:5000]]}
+               "tracks": [[t["title"], t["artist"], t["len"], t.get("src") or "Music"] for t in ours],
+               "away": [[a["title"], a["artist"], a["app"], a["art"], a["icon"], a["when"]] for a in away]}
         client.send(msg) if client else self.wire.cast(msg)
+
+    def play_elsewhere(self, item):
+        """Back to the app it came from: Spotify by its link, a web page in the browser, a file right here."""
+        from library import describe
+        from sources import _uri_path
+        uri, url = item.get("uri") or "", item.get("url") or ""
+        if url.startswith("file://") and os.path.exists(_uri_path(url)):
+            self.juke.play(describe(_uri_path(url)))
+        elif uri.startswith("spotify:"):
+            name = self.players.find("spotify")
+            if not name:
+                subprocess.Popen(["xdg-open", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                for _ in range(60):             # Spotify takes its time to start
+                    time.sleep(0.5)
+                    name = self.players.find("spotify")
+                    if name:
+                        time.sleep(2)
+                        break
+            if not name:
+                self.sound("error")
+                return
+            for _ in range(3):                  # a Spotify that just woke up may not listen the first time
+                self.players.open_uri(name, uri)
+                time.sleep(2)
+                if self.players.status(name) == "Playing":
+                    break
+            self.players.use(name)
+        elif url.startswith(("http://", "https://")):
+            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            self.sound("error")
 
     # ------------------------------------------------------------ messages from the desktop
     def on_message(self, client, m):
         c = m.get("c")
         if c == "snd":
             self.sound(str(m.get("n")), int(m.get("i", 0)), gap=0.02)
-        elif c == "pluck":
-            self.pluck(m.get("s", 0), m.get("v", 0.5), bool(m.get("loud")))
+        elif c == "skins":
+            threading.Thread(target=self.skins, daemon=True).start()
+        elif c == "skin":
+            threading.Thread(target=self.use_skin, args=(str(m.get("id")),), daemon=True).start()
+        elif c == "skinfolder":
+            folder = os.path.join(HOME, "skins")
+            os.makedirs(folder, exist_ok=True)
+            subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif c == "set":
+            self.setting(str(m.get("k")), m.get("v"))
         elif c == "hello":
             client.frames = bool(m.get("frames"))
             self.on_clients()
             client.send({"t": "np", "np": self.np})
-            client.send({"t": "cfg", "mute": self.mixer.muted})
+            client.send({"t": "look", "look": self.look})
+            client.send(self.config_message())
         elif c == "player":
             self.control(str(m.get("do")), float(m.get("pos", 0)))
+        elif c == "use":
+            self.players.use(str(m.get("name")))
         elif c == "lib":
             self.send_library(client)
             if m.get("rescan"):
                 self.lib.scan()
+                if self.others:
+                    self.spotify.refresh()
+        elif c == "away":
+            j, away = int(m.get("j", -1)), self.listed[1]
+            if 0 <= j < len(away):
+                threading.Thread(target=self.play_elsewhere, args=(away[j],), daemon=True).start()
         elif c == "track":
-            i = int(m.get("i", -1))
-            track = self.lib.tracks[i] if 0 <= i < len(self.lib.tracks) else self.house
+            i, ours = int(m.get("i", -1)), self.listed[0]
+            track = ours[i] if 0 <= i < len(ours) else self.house
             self.players.control("pause") if not (self.np or {}).get("ours", True) else None
             threading.Thread(target=self.juke.play, args=(track,), daemon=True).start()
         elif c == "run":
@@ -367,7 +503,23 @@ class Band:
     def set_mute(self, on):
         self.mixer.muted = on
         self.save("mute", "yes" if on else "no")
-        self.wire.cast({"t": "cfg", "mute": on})
+        self.wire.cast(self.config_message())
+
+    def config_message(self):
+        return {"t": "cfg", "mute": self.mixer.muted, "volume": round(self.mixer.volume * 100), "skin_cursor": self.cfg.getboolean("skin_cursor"),
+                "window_sounds": self.cfg.getboolean("window_sounds"), "volume_scale": self.cfg.getboolean("volume_scale"), "welcome": self.cfg.getboolean("welcome")}
+
+    def setting(self, key, value):
+        """From the settings panel on the desktop."""
+        if key == "volume":
+            self.mixer.volume = max(0, min(100, int(value))) / 100
+            self.save("volume", str(int(value)))
+            self.sound("volume", int(value) // 8, gap=0.06)
+        elif key in ("skin_cursor", "window_sounds", "volume_scale", "welcome"):
+            self.save(key, "yes" if value else "no")
+            if key == "skin_cursor":
+                subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--cursor-only"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.wire.cast(self.config_message())
 
     def save(self, key, value):
         self.cfg[key] = value
@@ -379,6 +531,7 @@ class Band:
         if not own.has_section("band"):
             own.add_section("band")
         own["band"][key] = value
+        os.makedirs(CONF, exist_ok=True)
         with open(self.cfgfile, "w") as f:
             own.write(f)
 
@@ -389,8 +542,8 @@ class Band:
         if method == "Next":
             return self.wire.next(inv, *a)      # answered later
         if method == "Sound":
-            # windows restoring at login should not all shout at once
-            if self.cfg.getboolean("window_sounds") and time.monotonic() - self.started > 8:
+            # windows restoring at login should not all shout at once; the shell's combo sounds (shell/plectrum.zsh) have their own setting
+            if a[0] in ("snap", "streak") or self.cfg.getboolean("window_sounds") and time.monotonic() - self.started > 8:
                 threading.Thread(target=self.sound, args=(a[0], a[1], 0.07), daemon=True).start()
         elif method == "Control":
             self.control({"play": "toggle"}.get(a[0], a[0]))
@@ -400,13 +553,16 @@ class Band:
             self.mixer.volume = max(0, min(100, a[0])) / 100
             self.save("volume", str(int(self.mixer.volume * 100)))
             self.sound("select")
+        elif method == "Skin":
+            self.load_look()
+            self.wire.cast({"t": "look", "look": self.look})
         elif method == "Send":
             self.wire.take(*a)
         elif method == "Status":
             clock = self.ears.an.clock
             out = GLib.Variant("(s)", (json.dumps({
                 "now_playing": self.np, "bpm": round(clock.bpm, 1), "key": (self.np or {}).get("key", ""),
-                "songs": len(self.lib.tracks), "muted": self.mixer.muted, "clients": len(self.wire.clients),
+                "songs": len(self.lib.tracks), "muted": self.mixer.muted, "clients": len(self.wire.clients), "skin": (self.look or {}).get("name"),
                 "taps": os.path.exists(TAPS)}, ensure_ascii=False, indent=2),))
         inv.return_value(out)
 

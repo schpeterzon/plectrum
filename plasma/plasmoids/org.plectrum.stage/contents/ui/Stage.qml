@@ -1,5 +1,4 @@
 import QtQuick
-import org.kde.kirigami as Kirigami
 import org.kde.plasma.private.sessions as Sessions
 import "shared"
 
@@ -8,601 +7,627 @@ Item {
 
     property rect usable: Qt.rect(0, 0, width, height)
     property bool asleep: false
-    property string finish: "sunburst"
-    property bool coverColours: true
     property bool ownWallpaper: false
-    property bool hoverStrum: true
     property bool hour12: false
+    property bool trail: true
+    signal configure(string key, bool value)
 
-    property string mode: "home"            // home, menu, leave, songs
-    property string songsFrom: "home"
-    readonly property bool fanned: mode === "menu" || mode === "leave"
+    property string mode: "home"            // home, menu, leave, songs, settings
+    property string from: "home"
     readonly property real u: Math.max(0.4, Math.min(width / 1920, height / 1080))
-    readonly property real margin: usable.x + 112 * u
+    readonly property real k: height / 768  // one osu! pixel
     readonly property var np: link.np
     readonly property bool playing: !!np && np.playing
+    readonly property point middle: Qt.point(usable.x + usable.width / 2, usable.y + usable.height / 2)
     property real pulse: 0
-    property real energy: 0
     property real beat: -1
+    property real time: 0
     property double idleSince: Date.now()
+    property double movedAt: Date.now()
+    property point lean: Qt.point(0, 0)     // parallax
 
-    Look { id: look; finish: stage.finish }
+    Look { id: look; skin: link.look }
     Link {
         id: link
         frames: !stage.asleep && stage.visible
         onFrame: f => {
-            harp.levels = f.q ? null : f.m;
-            stage.energy = f.q ? 0 : f.e / 100;
             stage.beat = f.q ? -1 : f.b / 1000;
-            if (!f.q) {
-                stage.pulse = Math.max(stage.pulse, f.p / 100);
-                tempo.bpm = f.s;
-                harp.still = false;
+            if (f.q) return;
+            if (f.m) bars.feed(f.m);
+            if (f.p / 100 > stage.pulse + 0.35) {
+                ripple.restart();
+                if (stage.mode === "home" || stage.mode === "menu") sparks.burst(3 + Math.round(f.p / 100 * 6), f.p / 100);
             }
+            stage.pulse = Math.max(stage.pulse, f.p / 100);
+            clock.bpm = f.s;
         }
         onMessage: m => {
-            if (m.t === "hit") verdicts.show(m);
-            else if (m.t === "lib") songs.fill(m);
+            if (m.t === "lib") songs.fill(m);
+            else if (m.t === "skinning") { toast.say(m.on ? "Changing skin…" : m.error || "", m.on); }
+            else if (m.t === "look") stage.dressed();
         }
+    }
+    function dressed() {
+        if (toast.waiting) { flash.restart(); ripple.restart(); link.sound("welcome"); }
+        toast.waiting = false;
     }
     Sessions.SessionManagement { id: session }
 
-    // ------------------------------------------------------------------ what each string does in a menu
-    readonly property var menus: ({
-        menu: [
-            { text: "Apps", icon: "applications-all-symbolic", run: () => run("apps") },
-            { text: "Files", icon: "folder-symbolic", run: () => run("files") },
-            { text: "Web", icon: "internet-web-browser-symbolic", run: () => run("web") },
-            { text: "Music", icon: "emblem-music-symbolic", stay: true, run: () => { link.send({ c: "lib", rescan: true }); go("songs"); } },
-            { text: "Settings", icon: "configure-symbolic", run: () => run("settings") },
-            { text: "Leave", icon: "system-shutdown-symbolic", stay: true, run: () => go("leave") }
-        ],
-        leave: [
-            { text: "Lock", icon: "system-lock-screen-symbolic", run: () => session.lock() },
-            { text: "Sleep", icon: "system-suspend-symbolic", run: () => session.suspend() },
-            { text: "Log out", icon: "system-log-out-symbolic", hold: true, run: () => exit.start("requestLogout") },
-            { text: "Restart", icon: "system-reboot-symbolic", hold: true, run: () => exit.start("requestReboot") },
-            { text: "Shut down", icon: "system-shutdown-symbolic", hold: true, run: () => exit.start("requestShutdown") },
-            { text: "Stay", icon: "go-previous-symbolic", stay: true, run: () => go("menu") }
-        ]
-    })
-    property var items: menus.menu
+    // ------------------------------------------------------------------ getting around
     function run(what) { link.send({ c: "run", what: what }); }
     function go(to) {
         if (to === mode)
             return;
-        const wasFanned = fanned;
-        if (menus[to])
-            items = menus[to];
-        if (to === "songs")
-            songsFrom = mode;
-        else if (mode === "songs")
-            forceActiveFocus();     // the search field had the keyboard
+        if (to === "songs" || to === "settings") {
+            from = mode === "menu" ? "menu" : "home";
+            if (to === "songs") link.send({ c: "lib", rescan: true });
+            else picker.load();
+        }
+        link.sound(to === "home" || (to === "menu" && mode !== "home") ? "back" : "open");
         mode = to;
         idleSince = Date.now();
-        touch.hold = -1;
-        touch.row = -1;
-        touch.onDisc = false;
-        settle.restart();
-        harp.strum((to === "home" ? 10 : 26) * u);
-        link.sound(to === "home" ? "back" : "open");
-        if (wasFanned && menus[to])
-            labels.swap();
+        if (to !== "songs")
+            forceActiveFocus();
     }
-    function activate(row) {
-        const it = items[row];
-        harp.pluck(row, 0.3, 46 * u);
-        if (!it.hold)
-            link.sound(it.stay ? "select" : "launch", 5 - row);
-        burstRing.fire(row);
-        it.run();
-        if (!it.stay && !it.hold)
-            home.restart();
-    }
-    Timer { id: home; interval: 260; onTriggered: stage.go("home") }
-    Timer {     // the strings moved under a pointer that did not
-        id: settle; interval: 600
-        onTriggered: if (touch.containsMouse && touch.hold < 0) { touch.row = touch.rowAt(touch.mouseX, touch.mouseY); touch.onDisc = touch.overDisc(touch.mouseX, touch.mouseY); }
-    }
-    Timer {     // drift back home when nobody is there
+    function back() { go(mode === "songs" || mode === "settings" ? from : mode === "leave" ? "menu" : "home"); }
+    Timer { id: home; interval: 420; onTriggered: if (stage.mode === "menu") stage.mode = "home" }
+    Timer {         // drift back home when nobody is there
         interval: 1000; repeat: true; running: stage.mode !== "home"
-        onTriggered: if (touch.hold < 0 && Date.now() - stage.idleSince > (stage.mode === "songs" ? 60000 : 15000)) stage.go("home")
+        onTriggered: if (Date.now() - stage.idleSince > (stage.mode === "menu" || stage.mode === "leave" ? 20000 : 120000)) stage.go("home")
+    }
+    focus: true
+    Keys.onPressed: e => {
+        if (e.key === Qt.Key_Escape && mode !== "home") back();
+        else if (e.key === Qt.Key_Space) link.player("toggle");
+        else if (e.key === Qt.Key_Return && mode === "home") go("menu");
+        else if (mode === "menu" && e.key >= Qt.Key_1 && e.key <= Qt.Key_6) buttons.press(e.key === Qt.Key_6 ? 5 : e.key - Qt.Key_1);
+        else return;
+        e.accepted = true;
     }
     SequentialAnimation {
         id: exit
         property string call
         function start(what) { call = what; link.send({ c: "winddown" }); restart(); }
         ParallelAnimation {
-            NumberAnimation { target: curtain; property: "opacity"; to: 1; duration: 1700; easing.type: Easing.InQuad }
-            NumberAnimation { target: harp; property: "spread"; to: 0; duration: 1400; easing.type: Easing.InBack }
+            NumberAnimation { target: curtain; property: "opacity"; to: 1; duration: 1500; easing.type: Easing.InQuad }
+            NumberAnimation { target: logo; property: "scale"; to: 0.6; duration: 1500; easing.type: Easing.InBack }
         }
         ScriptAction { script: session[exit.call](Sessions.SessionManagement.ConfirmationMode.Skip) }
         PauseAnimation { duration: 6000 }       // still here? then the session said no
-        PropertyAction { target: curtain; property: "opacity"; value: 0 }
-        ScriptAction { script: { stage.mode = "menu"; stage.go("home"); } }
+        ScriptAction { script: { curtain.opacity = 0; logo.scale = 1; stage.mode = "home"; } }
     }
 
-    // ------------------------------------------------------------------ the clockwork
     FrameAnimation {
-        running: stage.visible && !stage.asleep && (stage.playing || !harp.still || stage.pulse > 0.01 || disc.spin > 0.01 || stage.fanned)
+        // the triangles keep drifting while there is music or somebody at the mouse, then come to rest
+        property real speed: 1
+        running: stage.visible && !stage.asleep && (stage.playing || speed > 0.01 || !bars.still || stage.pulse > 0.01)
         onTriggered: {
-            const dt = Math.min(frameTime, 0.05);
-            harp.step(dt);
-            stage.pulse *= Math.exp(-dt * 5.5);
-            disc.spin += ((stage.playing ? 1 : 0) - disc.spin) * Math.min(1, dt * 2.2);
-            disc.angle = (disc.angle - dt * disc.spin * 1.9) % 6.2831853;
+            const dt = Math.min(frameTime, 0.05), awake = stage.playing || Date.now() - stage.movedAt < 12000;
+            speed += ((awake ? 1 : 0) - speed) * Math.min(1, dt * 1.5);
+            stage.time += dt * speed * (1 + stage.pulse * 1.6);
+            stage.pulse *= Math.exp(-dt * 6);
+            if (!bars.still) bars.step(dt);
         }
+        function wake() { if (speed < 0.02) speed = 0.02; }
+        id: motor
     }
 
     // ------------------------------------------------------------------ backdrop
-    Kirigami.ImageColors { id: palette; source: disc.image }
-    Connections { target: disc.image; function onStatusChanged() { if (disc.image.status === Image.Ready) palette.update(); } }
-    ShaderEffect {
-        id: backdrop
-        readonly property bool tinted: stage.coverColours && disc.hasArt > 0 && !!stage.np && !stage.np.house && palette.dominant.a > 0
-        function shade(l, s) {
-            const c = palette.highlight.hslSaturation > palette.dominant.hslSaturation ? palette.highlight : palette.dominant;
-            return Qt.hsla(Math.max(0, c.hslHue), Math.min(0.75, Math.max(c.hslSaturation, 0.1) * s), l, 1);
-        }
+    Item {
         anchors.fill: parent
         visible: !stage.ownWallpaper
-        property real unit: stage.u
-        property real pulse: stage.pulse
-        property real energy: stage.energy
-        property color core: tinted ? shade(0.32, 1) : look.now.core
-        property color mid: tinted ? shade(0.145, 0.95) : look.now.mid
-        property color edge: look.ink
-        property color ink: tinted ? shade(0.60, 1) : look.now.dot
-        property size size: Qt.size(width, height)
-        property point centre: Qt.point(harp.cx, harp.cy)
-        Behavior on core { ColorAnimation { duration: 1400 } }
-        Behavior on mid { ColorAnimation { duration: 1400 } }
-        Behavior on ink { ColorAnimation { duration: 1400 } }
-        fragmentShader: "shared/shaders/burst.frag.qsb"
+        Field { anchors.fill: parent; visible: !photo.ready; look: look; unit: stage.u; time: stage.time; pulse: stage.pulse }
+        Image {
+            id: photo
+            readonly property bool ready: status === Image.Ready && String(source) !== ""
+            readonly property real zoom: 0.02
+            x: -width * zoom / 2 + stage.lean.x * width * zoom / 2; y: -height * zoom / 2 + stage.lean.y * height * zoom / 2
+            width: parent.width * (1 + zoom); height: parent.height * (1 + zoom)
+            source: look.pic("background") ? look.pic("background").src : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            smooth: true
+        }
     }
-    Rectangle { anchors.fill: parent; color: look.ink; opacity: stage.ownWallpaper ? (stage.mode === "home" ? 0.35 : 0.72) : stage.fanned ? 0.28 : 0; Behavior on opacity { NumberAnimation { duration: 350 } } }
-
-    // ------------------------------------------------------------------ strings and record
-    Harp {
-        id: harp
+    Rectangle {
         anchors.fill: parent
-        look: look
-        unit: stage.u
-        cx: stage.usable.x + stage.usable.width * (stage.mode === "home" ? 0.70 : 0.79) + (touch.px - 0.5) * -14 * stage.u
-        cy: stage.usable.y + stage.usable.height * (stage.mode === "songs" ? 0.17 : stage.fanned ? 0.5 : 0.46) + (touch.py - 0.5) * -10 * stage.u
-        drop: stage.mode === "home" ? 104 * stage.u : 0
-        bend: Qt.point(stage.usable.x + stage.usable.width * 0.30, stage.usable.x + stage.usable.width * 0.56)
-        lane: Math.min(122 * stage.u, stage.usable.height / 7.4)
-        discRadius: disc.width / 2
-        focusRow: touch.row
-        Behavior on cx { NumberAnimation { duration: 620; easing.type: Easing.OutCubic } }
-        Behavior on cy { NumberAnimation { duration: 620; easing.type: Easing.OutCubic } }
-        Behavior on drop { NumberAnimation { duration: 620; easing.type: Easing.OutCubic } }
+        color: "#0d0a14"
+        opacity: ({ home: photo.ready || stage.ownWallpaper ? 0.12 : 0, menu: 0.3, songs: 0.62, leave: 0.72, settings: 0.3 })[stage.mode]
+        Behavior on opacity { NumberAnimation { duration: 400 } }
     }
-    states: State { name: "fanned"; when: stage.fanned; PropertyChanges { harp.spread: 1 } }
-    transitions: [
-        Transition { to: "fanned"; NumberAnimation { target: harp; property: "spread"; duration: 950; easing.type: Easing.OutElastic; easing.amplitude: 1; easing.period: 0.55 } },
-        Transition { from: "fanned"; NumberAnimation { target: harp; property: "spread"; duration: 460; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
-    ]
-    Disc {
-        id: disc
-        property real spin: 0
-        property real want: !stage.np ? 0 : (stage.mode === "home" ? 196 : stage.mode === "songs" ? 96 : 150) * stage.u * 2
-        look: look
-        cover: stage.np ? stage.np.art : ""
-        beat: stage.playing ? stage.beat : -1
-        pulse: stage.pulse
-        hover: touch.onDisc ? 1 : 0
-        x: harp.cx - width / 2
-        y: harp.cy - height / 2
-        width: want * (1 + 0.022 * stage.pulse)
-        height: width
-        visible: width > 2
-        Behavior on want { NumberAnimation { duration: 900; easing.type: Easing.OutElastic; easing.amplitude: 1; easing.period: 0.6 } }
+    Repeater {      // the edges light up with the music
+        model: 2
         Rectangle {
-            anchors.centerIn: parent
-            width: parent.width * 0.34; height: width; radius: width / 2
-            color: look.ink
-            opacity: touch.onDisc && touch.hold < 0 ? 0.92 : 0
-            scale: opacity > 0.5 ? 1 : 0.7
-            Behavior on opacity { NumberAnimation { duration: 140 } }
-            Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 3 } }
-            Glyph {
-                anchors.centerIn: parent
-                width: parent.width * 0.46; height: width
-                name: stage.playing ? "pause" : "play"
-                color: look.cream
+            required property int index
+            x: index ? parent.width - width : 0
+            width: 320 * stage.u; height: parent.height
+            opacity: stage.playing && stage.mode !== "songs" ? Math.min(0.5, stage.pulse * stage.pulse * 0.5) : 0
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: index ? 1 : 0; color: look.combo(index) }
+                GradientStop { position: index ? 0 : 1; color: "transparent" }
             }
         }
     }
-    Rectangle {         // shockwave from the chosen string
-        id: burstRing
-        function fire(row) { x = stage.margin + 60 * stage.u - width / 2; y = harp.yAt(row, stage.margin) - height / 2; border.color = look.strings[5 - row]; ringAnim.restart(); }
-        width: 90 * stage.u; height: width; radius: width / 2
-        color: "transparent"; border.width: 8 * stage.u
-        opacity: 0
-        ParallelAnimation {
-            id: ringAnim
-            NumberAnimation { target: burstRing; property: "scale"; from: 0.3; to: 7; duration: 620; easing.type: Easing.OutExpo }
-            NumberAnimation { target: burstRing; property: "opacity"; from: 0.9; to: 0; duration: 620; easing.type: Easing.OutQuad }
-        }
-    }
 
-    // ------------------------------------------------------------------ everything the pointer does
+    // ------------------------------------------------------------------ empty space
     MouseArea {
-        id: touch
-        property int row: -1
-        property int hold: -1
-        property real charge: 0
-        property real lastX: -1
-        property real lastY: -1
-        property double lastT: 0
-        property bool strummed: false
-        property point from
-        property real px: 0.5
-        property real py: 0.5
-
+        id: ground
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton
-        cursorShape: row >= 0 || touch.onDisc ? Qt.PointingHandCursor : Qt.ArrowCursor
-
-        property bool onDisc: false
-        function overDisc(x, y) { return disc.visible && Math.hypot(x - harp.cx, y - harp.cy) < disc.width / 2; }
-        function rowAt(x, y) {
-            if (!stage.fanned || x > stage.usable.x + stage.usable.width * 0.62)
-                return -1;
-            for (let r = 0; r < 6; ++r) {
-                const line = harp.yAt(r, x);
-                if (y > line - harp.gap * 0.84 && y <= line + harp.gap * 0.16)
-                    return r;
-            }
-            return -1;
-        }
-        function cross(x, y) {
-            const now = Date.now(), dt = Math.max(now - lastT, 4);
-            if (lastX >= 0 && dt < 120 && (stage.hoverStrum || pressed)) {
-                const speed = Math.hypot(x - lastX, y - lastY) / dt / stage.u;
-                for (let r = 0; r < 6; ++r) {
-                    const a = lastY - harp.yAt(r, lastX), b = y - harp.yAt(r, x);
-                    if (a * b < 0) {
-                        const v = Math.min(1, 0.12 + speed / 5);
-                        harp.pluck(r, x / width, (pressed ? 22 : 12) * stage.u * (0.5 + v));
-                        link.send({ c: "pluck", s: 5 - r, v: v, loud: pressed });
-                        if (pressed) strummed = true;
-                    }
-                }
-            }
-            lastX = x; lastY = y; lastT = now;
-        }
-        onPositionChanged: m => {
-            stage.idleSince = Date.now();
-            px = m.x / width; py = m.y / height;
-            onDisc = overDisc(m.x, m.y);
-            cross(m.x, m.y);
-            if (hold < 0)
-                row = rowAt(m.x, m.y);
-            else if (rowAt(m.x, m.y) !== hold)
-                letGo();
-        }
-        onExited: { row = -1; lastX = -1; onDisc = false; }
-        function letGo() {
-            if (hold < 0)
-                return;
-            harp.pluck(hold, 0.2, 40 * stage.u * (0.4 + charge));
-            hold = -1;
-            link.sound("release");
-        }
-        onPressed: m => {
-            stage.forceActiveFocus();
-            strummed = false;
-            from = Qt.point(m.x, m.y);
-            row = rowAt(m.x, m.y);
-            if (row >= 0 && stage.items[row].hold) {
-                hold = row;
-                charge = 0;
-                charger.restart();
-            }
-        }
-        onReleased: letGo()
-        onCanceled: hold = -1
-        onClicked: m => {
-            if (strummed || Math.hypot(m.x - from.x, m.y - from.y) > 14 * stage.u)
-                return;
-            const r = rowAt(m.x, m.y);
-            if (overDisc(m.x, m.y))
-                link.player("toggle");
-            else if (r >= 0 && !stage.items[r].hold)
-                stage.activate(r);
-            else if (r < 0)
-                stage.go(stage.mode === "home" ? "menu" : "home");
-        }
-        Timer {         // hold to confirm: the string winds up, the notes climb
-            id: charger
-            interval: 85; repeat: true
-            running: touch.hold >= 0
-            onTriggered: {
-                touch.charge += 0.1;
-                harp.pluck(touch.hold, 0.25 + 0.05 * Math.round(touch.charge * 10), 9 * stage.u * (1 + touch.charge));
-                link.sound("charge", Math.round(touch.charge * 10));
-                if (touch.charge >= 1) {
-                    const r = touch.hold;
-                    touch.hold = -1;
-                    stage.activate(r);
-                }
-            }
+        onPositionChanged: m => moved(m.x, m.y)
+        onClicked: { stage.forceActiveFocus(); if (stage.mode !== "home") stage.back(); }
+        onPressed: m => rings.at(m.x, m.y)
+        function moved(x, y) {
+            stage.idleSince = stage.movedAt = Date.now();
+            stage.lean = Qt.point(1 - 2 * x / width, 1 - 2 * y / height);
+            motor.wake();
+            tail.add(x, y);
         }
     }
-    focus: true
-    Keys.onPressed: e => {
-        if (e.key === Qt.Key_Escape && mode !== "home") go(mode === "leave" ? "menu" : mode === "songs" ? songsFrom : "home");
-        else if (e.key === Qt.Key_Space) link.player("toggle");
-        else if (e.key === Qt.Key_Return && mode === "home") go("menu");
-        else if (fanned && e.key >= Qt.Key_1 && e.key <= Qt.Key_6 && !items[e.key - Qt.Key_1].hold) activate(e.key - Qt.Key_1);
-        else return;
-        e.accepted = true;
-    }
-
-    // ------------------------------------------------------------------ clock
-    Item {
-        id: clock
-        property date now: new Date()
-        property real shown: stage.mode === "home" ? 1 : 0
-        Behavior on shown { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-        Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: { const d = new Date(); if (d.getMinutes() !== clock.now.getMinutes() || d.getDate() !== clock.now.getDate()) { clock.now = d; } } }
-        x: stage.margin
-        y: harp.cy + harp.drop - 3 * harp.pitch - 30 * stage.u - (1 - shown) * 60 * stage.u
-        opacity: shown
-        visible: opacity > 0
-        Text {
-            id: digits
-            anchors.bottom: parent.bottom
-            x: -8 * stage.u
-            text: Qt.formatTime(clock.now, stage.hour12 ? "h:mm ap" : "hh:mm").replace(/ ?[ap]m$/i, "")
-            font { family: look.neon; pixelSize: 212 * stage.u }
-            color: look.cream
-            renderType: Text.CurveRendering
-        }
-        Text {
-            anchors { left: digits.left; leftMargin: 12 * stage.u; bottom: digits.top; bottomMargin: -54 * stage.u }
-            text: clock.now.toLocaleDateString(Qt.locale(), "dddd d MMMM")
-            font { family: look.sign; pixelSize: 36 * stage.u }
-            color: look.strings[2]
-        }
-    }
-
-    // ------------------------------------------------------------------ now playing
-    Item {
-        id: song
-        property real shown: stage.mode === "home" ? 1 : 0
-        Behavior on shown { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-        x: stage.margin
-        y: harp.cy + harp.drop + 3 * harp.pitch + 34 * stage.u + (1 - shown) * 60 * stage.u
-        width: 900 * stage.u
-        opacity: shown
-        visible: opacity > 0
-        Column {
-            width: parent.width
-            spacing: 6 * stage.u
-            Text {
-                width: parent.width
-                text: stage.np ? stage.np.title : "Nothing on the turntable"
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-                font { family: look.sign; pixelSize: 50 * stage.u }
-                color: look.cream
-            }
-            Text {
-                width: parent.width
-                text: stage.np ? (stage.np.artist || stage.np.player) : "Press play for your Music folder, or start any player"
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-                font { family: "Outfit"; pixelSize: 27 * stage.u }
-                color: look.dim
-            }
-            Item { width: 1; height: 12 * stage.u }
-            Row {
-                spacing: 14 * stage.u
-                Repeater {
-                    model: [["prev", 1], ["toggle", 0], ["next", 2], ["songs", 3], ["mute", 4]]
-                    Rectangle {
-                        id: btn
-                        required property var modelData
-                        readonly property bool big: modelData[0] === "toggle"
-                        width: (big ? 72 : 56) * stage.u; height: width; radius: width / 2
-                        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                        color: hov.hovered ? look.strings[modelData[1] + 1] : big ? look.cream : Qt.alpha(look.cream, 0.13)
-                        scale: press.pressed ? 0.86 : hov.hovered ? 1.1 : 1
-                        Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 3 } }
-                        Behavior on color { ColorAnimation { duration: 110 } }
-                        Glyph {
-                            anchors.centerIn: parent
-                            width: parent.width * 0.44; height: width
-                            name: btn.modelData[0] === "toggle" ? (stage.playing ? "pause" : "play") : btn.modelData[0] === "mute" ? (link.muted ? "mute" : "sound") : btn.modelData[0]
-                            color: hov.hovered || btn.big ? look.ink : look.cream
-                        }
-                        HoverHandler { id: hov; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) link.sound("hover", btn.modelData[1]) }
-                        TapHandler {
-                            id: press
-                            onTapped: {
-                                const what = btn.modelData[0];
-                                link.sound("select", btn.modelData[1]);
-                                if (what === "songs") { link.send({ c: "lib", rescan: true }); stage.go("songs"); }
-                                else if (what === "mute") link.send({ c: "mute", on: !link.muted });
-                                else link.player(what);
-                            }
-                        }
-                    }
-                }
-                Text {
-                    id: tempo
-                    property real bpm: 0
-                    anchors.verticalCenter: parent.verticalCenter
-                    leftPadding: 10 * stage.u
-                    visible: !!stage.np
-                    text: {
-                        const t = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"), bits = [];
-                        bead.tick;
-                        if (stage.np) bits.push(stage.np.len ? t(bead.dragging ? bead.bx / stage.width * stage.np.len : link.position()) + " / " + t(stage.np.len) : t(link.position()));
-                        if (stage.playing && bpm > 0) bits.push(Math.round(bpm) + " BPM");
-                        if (stage.np && stage.np.key) bits.push(stage.np.key);
-                        return bits.join("   ·   ");
-                    }
-                    font { family: "Outfit"; pixelSize: 23 * stage.u; features: { "tnum": 1 } }
-                    color: look.dim
-                }
-            }
-        }
-    }
-    Pick {              // the playhead rides the strings; drag it to seek
-        id: bead
-        property int tick: 0
-        property bool dragging: grab.active
-        readonly property bool can: !!stage.np && stage.np.len > 0
-        property real at: 0
-        Timer { interval: 250; repeat: true; triggeredOnStart: true; running: bead.can && !stage.asleep && !bead.dragging; onTriggered: { bead.tick++; bead.at = link.position() / stage.np.len; } }
-        readonly property real bx: grab.active ? Math.max(0, Math.min(stage.width, grab.centroid.scenePosition.x - stage.mapToItem(null, 0, 0).x)) : at * stage.width
-        Behavior on at { NumberAnimation { duration: 250 } }
-        width: 30 * stage.u
-        color: look.cream
-        outline: look.ink; outlineWidth: 6
-        x: bx - width / 2
-        y: harp.yAt(2, bx) - height * 0.86
-        scale: beadHover.hovered || grab.active ? 1.5 : 1 + 0.15 * stage.pulse
-        transformOrigin: Item.Bottom
-        opacity: can && stage.mode === "home" ? 1 : 0
-        visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 250 } }
-        HoverHandler { id: beadHover; margin: 14; cursorShape: Qt.SizeHorCursor }
-        DragHandler {
-            id: grab
-            target: null
-            margin: 14
-            enabled: bead.can && stage.np.seek
-            onActiveChanged: if (!active) { const f = Math.max(0, Math.min(1, bead.lastX / stage.width)); link.player("seek", f * stage.np.len); bead.at = f; link.sound("slide"); }
-            onCentroidChanged: if (active) bead.lastX = bead.bx
-        }
-        property real lastX: 0
-    }
-
-    // ------------------------------------------------------------------ menu labels, one per string
-    Item {
-        id: labels
-        property real shown: stage.fanned ? 1 : 0
-        function swap() { shownAnim.restart(); }
-        Behavior on shown { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-        SequentialAnimation { id: shownAnim; PropertyAction { target: labels; property: "shown"; value: 0 } PropertyAction { target: labels; property: "shown"; value: 1 } }
+    DropArea {
         anchors.fill: parent
-        visible: shown > 0
-        Repeater {
-            model: 6
-            Item {
-                id: lab
-                required property int index
-                readonly property var item: stage.items[index]
-                readonly property bool hot: touch.row === index
-                readonly property real fill: touch.hold === index ? touch.charge : 0
-                readonly property real t: Math.max(0, Math.min(1, labels.shown * 1.9 - index * 0.15))
-                x: stage.margin + (hot ? 34 : 0) * stage.u - (1 - t) * 180 * stage.u
-                y: harp.yAt(index, stage.margin + 120 * stage.u) - height - 12 * stage.u
-                width: name.x + name.width
-                height: 74 * stage.u
-                opacity: t * (touch.row >= 0 && !hot ? 0.5 : 1)
-                scale: hot ? 1.13 : 1
-                transformOrigin: Item.BottomLeft
-                Behavior on x { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
-                Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
-                Pick {
-                    id: pick
-                    width: 58 * stage.u
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 4 * stage.u
-                    color: look.strings[5 - lab.index]
-                    rotation: lab.hot ? -14 + 7 * stage.pulse : 0
-                    transformOrigin: Item.Bottom
-                    Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
-                    Kirigami.Icon {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: parent.height * 0.14
-                        width: parent.width * 0.56; height: width
-                        source: lab.item.icon
-                        isMask: true
-                        color: look.ink
-                    }
-                }
-                Text {
-                    id: name
-                    x: pick.width + 24 * stage.u
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: -8 * stage.u
-                    text: lab.item.text
-                    font { family: look.sign; pixelSize: 66 * stage.u }
-                    color: lab.hot ? look.strings[5 - lab.index] : look.cream
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                }
-                Text {
-                    anchors { left: name.right; leftMargin: 26 * stage.u; baseline: name.baseline }
-                    text: lab.fill > 0 ? "keep holding" : "hold"
-                    visible: !!lab.item.hold && lab.hot
-                    font { family: "Outfit"; pixelSize: 24 * stage.u }
-                    color: look.dim
-                }
-                Rectangle {
-                    x: name.x; width: name.width * lab.fill; height: 7 * stage.u; radius: height / 2
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: -10 * stage.u
-                    color: look.cream
-                    Behavior on width { NumberAnimation { duration: 85 } }
-                }
-            }
-        }
+        onEntered: d => { const ok = d.hasUrls && d.urls.some(x => /\.(osk)$/i.test(x)); d.accepted = ok; if (ok) toast.say("Drop it to wear this skin", true); }
+        onExited: toast.say("", false)
+        onDropped: d => { const f = d.urls.find(x => /\.osk$/i.test(x)); if (f) { d.accept(Qt.CopyAction); link.send({ c: "skin", id: decodeURIComponent(String(f).replace(/^file:\/\//, "")) }); } }
     }
 
-    Songbook {
-        id: songs
-        look: look
-        link: link
-        u: stage.u
-        active: stage.mode === "songs"
-        x: stage.margin
-        width: stage.usable.width - 2 * 112 * stage.u
-        y: harp.cy + 3 * harp.pitch + 130 * stage.u
-        height: stage.usable.y + stage.usable.height - y - 36 * stage.u
-        onTouched: stage.idleSince = Date.now()
-        onClosed: stage.go(stage.songsFrom)
+    // ------------------------------------------------------------------ the menu bar
+    Rectangle {
+        id: strip
+        property real open: stage.mode === "menu" ? 1 : 0
+        Behavior on open { NumberAnimation { duration: 420; easing.type: Easing.OutExpo } }
+        y: stage.middle.y - height / 2
+        width: parent.width; height: 172 * stage.u * open
+        visible: open > 0.01
+        color: look.c.b6
+        opacity: 0.94
     }
-
-    // ------------------------------------------------------------------ strum on the beat and it tells you
     Item {
-        id: verdicts
-        function show(m) {
-            word.text = ["drifting", "close", "in the pocket"][m.g];
-            word.color = look.strings[[0, 2, 4][m.g]];
-            count.text = m.n > 1 ? "×" + m.n : "";
-            x = touch.px * stage.width; y = touch.py * stage.height - 70 * stage.u;
-            popAnim.restart();
+        id: buttons
+        readonly property var items: [
+            { text: "apps", icon: "apps", run: () => stage.run("apps") },
+            { text: "files", icon: "folder", run: () => stage.run("files") },
+            { text: "web", icon: "globe", run: () => stage.run("web") },
+            { text: "music", icon: "music", stay: true, run: () => stage.go("songs") },
+            { text: "leave", icon: "power", stay: true, run: () => stage.go("leave") },
+            { text: "settings", icon: "gear", stay: true, run: () => stage.go("settings") }
+        ]
+        function press(i) {
+            const it = items[i];
+            link.sound("menuclick", i);
+            if (it.stay) { it.run(); return; }
+            burst.fire(i);
+            it.run();
+            home.restart();
         }
+        y: stage.middle.y - height / 2
+        width: parent.width; height: 172 * stage.u
+        visible: strip.open > 0.01
+        opacity: strip.open
+
+        readonly property real seam: logo.menuX + 118 * stage.u       // where the buttons slide out from behind the circle
+        Row {
+            x: buttons.seam
+            Repeater { model: 5; MenuButton { required property int index; number: index; tone: look.menu[index] } }
+        }
+        MenuButton {
+            number: 5; tone: "#555555"; first: true
+            x: logo.menuX - 160 * stage.u - width
+        }
+    }
+    Slant {         // the pressed button bursts open
+        id: burst
+        function fire(i) { color = i < 5 ? look.menu[i] : "#555555"; x = buttons.seam + i * 204 * stage.u; burstAnim.restart(); }
+        width: 204 * stage.u; height: 172 * stage.u
+        y: buttons.y
         opacity: 0
-        Text { id: word; anchors.horizontalCenter: parent.horizontalCenter; font { family: look.sign; pixelSize: 40 * stage.u } style: Text.Outline; styleColor: look.ink }
-        Text { id: count; anchors { top: word.bottom; horizontalCenter: parent.horizontalCenter } font { family: look.sign; pixelSize: 28 * stage.u } color: look.cream; style: Text.Outline; styleColor: look.ink }
-        SequentialAnimation {
-            id: popAnim
-            ParallelAnimation {
-                NumberAnimation { target: verdicts; property: "scale"; from: 0.5; to: 1; duration: 320; easing.type: Easing.OutElastic }
-                NumberAnimation { target: verdicts; property: "opacity"; from: 1; to: 1; duration: 320 }
-            }
-            PauseAnimation { duration: 250 }
-            NumberAnimation { target: verdicts; property: "opacity"; to: 0; duration: 350 }
+        ParallelAnimation {
+            id: burstAnim
+            NumberAnimation { target: burst; property: "scale"; from: 1; to: 2.4; duration: 420; easing.type: Easing.OutExpo }
+            NumberAnimation { target: burst; property: "opacity"; from: 0.8; to: 0; duration: 420; easing.type: Easing.OutQuad }
         }
+    }
+    component MenuButton: MouseArea {
+        id: mb
+        property int number
+        property string tone
+        property bool first: false
+        readonly property var it: buttons.items[number]
+        width: (containsMouse ? 292 : 204) * stage.u * strip.open
+        height: buttons.height
+        hoverEnabled: stage.mode === "menu"
+        enabled: stage.mode === "menu"
+        cursorShape: Qt.PointingHandCursor
+        Accessible.name: it.text
+        Accessible.role: Accessible.Button
+        Behavior on width { enabled: strip.open === 1; NumberAnimation { duration: 600; easing.type: Easing.OutElastic; easing.amplitude: 1; easing.period: 0.42 } }
+        // one after another out from behind the circle
+        property real arrive: 0
+        readonly property bool out: stage.mode === "menu"
+        onOutChanged: if (out) { arrive = 0; leaving.stop(); arriving.restart(); } else { arriving.stop(); leaving.restart(); }
+        NumberAnimation { id: leaving; target: mb; property: "arrive"; to: 0; duration: 140; easing.type: Easing.OutQuad }
+        opacity: arrive
+        transform: Translate { x: (mb.first ? 1 : -1) * (1 - mb.arrive) * 150 * stage.u }
+        SequentialAnimation {
+            id: arriving
+            PauseAnimation { duration: 30 + (mb.first ? 0 : mb.number) * 42 }
+            NumberAnimation { target: mb; property: "arrive"; to: 1; duration: 560; easing.type: Easing.OutBack; easing.overshoot: 1.6 }
+        }
+        onEntered: { link.sound("menuhover", number); bop.from = 0; }
+        onPositionChanged: m => { const p = mapToItem(ground, m.x, m.y); ground.moved(p.x, p.y); }
+        onClicked: buttons.press(number)
+        Slant {
+            x: mb.first ? -1400 * stage.u : 0
+            width: parent.width + (mb.first ? 1400 * stage.u : 1); height: parent.height
+            color: mb.tone
+            Rectangle { anchors.fill: parent; color: "white"; antialiasing: true; opacity: mb.pressed ? 0.3 : mb.containsMouse ? 0.1 : 0; Behavior on opacity { NumberAnimation { duration: 120 } } }
+        }
+        Glyph {
+            id: pic
+            // the icon hops in time: up on the beat, leaning left and right in turn
+            property real t: 0
+            readonly property real hop: mb.containsMouse ? Math.abs(Math.sin(t * Math.PI)) : 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 40 * stage.u - hop * 17 * stage.u
+            width: 62 * stage.u
+            name: mb.it.icon
+            scale: mb.containsMouse ? 1.14 : 1
+            rotation: mb.containsMouse ? 10 * Math.cos(t * Math.PI) : 0
+            Behavior on scale { NumberAnimation { duration: 400; easing.type: Easing.OutElastic } }
+            NumberAnimation on t { id: bop; running: mb.containsMouse; from: 0; to: 2; loops: Animation.Infinite; duration: 2 * (clock.bpm > 0 && stage.playing ? 60000 / clock.bpm : 500) }
+        }
+        Text {
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 * stage.u }
+            text: mb.it.text
+            font { family: look.font; weight: 700; pixelSize: 29 * stage.u }
+            color: "white"
+        }
+    }
+
+    // ------------------------------------------------------------------ the circle
+    Glow {
+        anchors.centerIn: logo
+        width: logo.width * 2.1; height: width
+        edge: 1 / 2.1 * logo.beating
+        tint: look.c.accent
+        power: !logo.visible ? 0 : (stage.playing ? 0.22 + 0.8 * stage.pulse : 0) + (drag.containsMouse ? 0.12 : 0) + logo.flash * 0.6
+        Behavior on power { enabled: !stage.playing; NumberAnimation { duration: 300 } }
+    }
+    Bars {
+        id: bars
+        anchors.fill: parent
+        centre: Qt.point(logo.x + logo.width / 2, logo.y + logo.height / 2)
+        radius: logo.width * logo.beating / 2 * 0.96
+        reach: logo.width * 0.62
+        cap: Math.max(2, 4 * stage.u)
+        colours: look.c.combo
+        strength: stage.mode === "songs" || stage.mode === "leave" ? 0.1 : 0.34
+        Behavior on strength { NumberAnimation { duration: 400 } }
+        opacity: logo.opacity
+        visible: logo.visible && !still
+    }
+    Sparks {
+        id: sparks
+        anchors.fill: parent
+        centre: Qt.point(logo.x + logo.width / 2, logo.y + logo.height / 2)
+        radius: logo.width * logo.beating / 2
+        unit: stage.u
+        colours: ["#ffffff"].concat(look.c.combo)
+        visible: logo.visible
+    }
+    Rectangle {
+        id: wave
+        anchors.centerIn: logo
+        width: logo.width; height: width; radius: width / 2
+        color: "transparent"
+        border { width: 7 * stage.u; color: "white" }
+        opacity: 0
+        visible: logo.visible && opacity > 0
+        ParallelAnimation {
+            id: ripple
+            NumberAnimation { target: wave; property: "scale"; from: 0.98; to: 1.4; duration: 900; easing.type: Easing.OutCubic }
+            NumberAnimation { target: wave; property: "opacity"; from: 0.3 * logo.opacity; to: 0; duration: 900; easing.type: Easing.OutQuad }
+        }
+    }
+    Circle {
+        id: logo
+        readonly property real menuX: stage.usable.x + stage.usable.width * 0.5 - 400 * stage.u
+        readonly property real beating: 1 - 0.035 * stage.pulse
+        readonly property bool aside: stage.mode === "songs" || stage.mode === "leave"
+        property real cx: aside ? stage.usable.x + stage.usable.width - 130 * stage.u : stage.mode === "home" ? stage.middle.x : stage.mode === "settings" ? stage.middle.x + 250 * stage.u : menuX
+        property real cy: aside ? stage.usable.y + stage.usable.height - 130 * stage.u : stage.middle.y
+        property real size: (aside ? 190 : stage.mode === "menu" ? 306 : stage.mode === "settings" ? 400 : 500) * stage.u
+        Behavior on cx { NumberAnimation { duration: 620; easing.type: Easing.OutExpo } }
+        Behavior on cy { NumberAnimation { duration: 620; easing.type: Easing.OutExpo } }
+        Behavior on size { NumberAnimation { duration: 700; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+        look: look
+        time: stage.time
+        beat: stage.playing ? stage.beat : -1
+        approaching: look.custom && stage.mode === "home"
+        label: Qt.formatTime(clock.now, stage.hour12 ? "h:mm ap" : "hh:mm").replace(/ ?[ap]\.?m\.?$/i, "")
+        x: cx - width / 2 + drag.dx + stage.lean.x * 5 * stage.u
+        y: cy - height / 2 + drag.dy + stage.lean.y * 5 * stage.u
+        width: size
+        visible: stage.mode !== "leave"
+        Item { id: clock; property date now: new Date(); property real bpm: 0; Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: { const d = new Date(); if (d.getMinutes() !== clock.now.getMinutes() || d.getHours() !== clock.now.getHours()) clock.now = d; } } }
+        transform: Scale {
+            origin { x: logo.width / 2; y: logo.height / 2 }
+            xScale: logo.beating * press.grow * logo.kick; yScale: xScale
+        }
+        property real kick: 1
+        SequentialAnimation {       // a click knocks it outwards, then it settles
+            id: kicker
+            NumberAnimation { target: logo; property: "kick"; to: 1.08; duration: 70; easing.type: Easing.OutQuad }
+            NumberAnimation { target: logo; property: "kick"; to: 1; duration: 800; easing.type: Easing.OutElastic; easing.amplitude: 1.1; easing.period: 0.35 }
+        }
+        NumberAnimation { id: flash; target: logo; property: "flash"; from: 0.8; to: 0; duration: 600; easing.type: Easing.OutQuad }
+        MouseArea {         // drag it and it springs back
+            id: drag
+            property real dx: 0
+            property real dy: 0
+            property point grab
+            property bool far: false
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: containsMouse ? Qt.PointingHandCursor : Qt.ArrowCursor
+            containmentMask: QtObject { function contains(point: point): bool { const p = point; return Math.hypot(p.x - logo.width / 2, p.y - logo.height / 2) < logo.width / 2; } }
+            onPressed: m => { grab = mapToItem(stage, m.x, m.y); far = false; spring.stop(); stage.forceActiveFocus(); }
+            onPositionChanged: m => {
+                const p = mapToItem(stage, m.x, m.y);
+                ground.moved(p.x, p.y);
+                if (!pressed) return;
+                const x = p.x - grab.x, y = p.y - grab.y, l = Math.hypot(x, y);
+                if (l > 14 * stage.u) far = true;
+                if (far) { const s = Math.pow(l / stage.u, 0.72) * stage.u / l; dx = x * s; dy = y * s; }
+            }
+            onReleased: spring.restart()
+            onEntered: if (stage.mode === "home") link.sound("hover", 0)
+            onClicked: m => {
+                if (far) return;
+                ripple.restart(); flash.restart(); kicker.restart(); sparks.burst(14, 0.7);
+                if (stage.mode === "home") { link.sound("hit", 2); stage.mode = "menu"; stage.idleSince = Date.now(); }
+                else if (stage.mode === "menu") buttons.press(0);
+                else stage.back();
+            }
+            Item {
+                id: press
+                property real grow: drag.pressed ? 0.94 : drag.containsMouse ? 1.06 : 1
+                Behavior on grow { NumberAnimation { duration: drag.pressed ? 120 : 520; easing.type: drag.pressed ? Easing.OutQuad : Easing.OutElastic } }
+            }
+        }
+        ParallelAnimation {
+            id: spring
+            NumberAnimation { target: drag; property: "dx"; to: 0; duration: 900; easing.type: Easing.OutElastic }
+            NumberAnimation { target: drag; property: "dy"; to: 0; duration: 900; easing.type: Easing.OutElastic }
+        }
+    }
+
+    // ------------------------------------------------------------------ now playing, top right
+    Item {
+        id: tag
+        width: Math.min(760 * stage.u, Math.max(title.implicitWidth, artist.implicitWidth) + 190 * stage.u); height: 104 * stage.u
+        x: stage.usable.x + stage.usable.width - (stage.np && stage.mode === "home" ? width - 30 * stage.u : -40 * stage.u)
+        y: stage.usable.y + 34 * stage.u
+        Behavior on x { NumberAnimation { duration: 600; easing.type: Easing.OutExpo } }
+        readonly property string song: stage.np ? stage.np.title + "\n" + stage.np.artist : ""
+        property real away: 0
+        onSongChanged: if (song !== "") { away = 1; arriving.restart(); }
+        NumberAnimation { id: arriving; target: tag; property: "away"; to: 0; duration: 750; easing.type: Easing.OutExpo }
+        transform: Translate { x: tag.away * (tag.width + 60 * stage.u) }
+        Slant { anchors.fill: parent; radius: 12 * stage.u; color: look.c.accent }
+        Slant { x: 9 * stage.u; width: parent.width; height: parent.height; radius: 12 * stage.u; color: look.c.b6 }
+        Rectangle {         // how far into the song
+            id: progress
+            property real at: 0
+            x: 40 * stage.u; y: parent.height - 14 * stage.u
+            width: (parent.width - 110 * stage.u) * at; height: 4 * stage.u; radius: height / 2
+            color: look.c.accent
+            opacity: 0.85
+            visible: !!stage.np && stage.np.len > 0
+            Behavior on width { NumberAnimation { duration: 1000 } }
+            Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: stage.mode === "home" && stage.playing && !stage.asleep; onTriggered: progress.at = stage.np && stage.np.len ? Math.min(1, link.position() / stage.np.len) : 0 }
+        }
+        Glyph { x: 44 * stage.u; anchors.verticalCenter: parent.verticalCenter; width: 34 * stage.u; name: tagArea.containsMouse ? (stage.playing ? "pause" : "play") : "music"; ink: String(look.c.accent) }
+        Column {
+            x: 100 * stage.u; width: parent.width - 160 * stage.u
+            anchors.verticalCenter: parent.verticalCenter
+            Text { id: title; width: parent.width; text: stage.np ? stage.np.title : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 700; pixelSize: 28 * stage.u } color: "white" }
+            Text { id: artist; width: parent.width; text: stage.np ? stage.np.artist || stage.np.player : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 600; pixelSize: 21 * stage.u } color: look.c.dim }
+        }
+        MouseArea { id: tagArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: link.sound("hover", 1); onClicked: { link.sound("select"); link.player("toggle"); } }
     }
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: stage.usable.y + stage.usable.height - 46 * stage.u
-        text: "Click anywhere for the menu. Hold and drag across the strings to play along."
-        font { family: "Outfit"; pixelSize: 21 * stage.u }
-        color: look.dim
-        opacity: touch.containsMouse && stage.mode === "home" && !touch.pressed ? 0.8 : 0
-        Behavior on opacity { NumberAnimation { duration: 600 } }
+        y: stage.usable.y + stage.usable.height - 60 * stage.u
+        text: clock.now.toLocaleDateString(Qt.locale(), "dddd d MMMM").toLowerCase()
+        font { family: look.font; weight: 700; pixelSize: 25 * stage.u }
+        color: "white"
+        style: Text.Outline; styleColor: "#28000000"
+        opacity: stage.mode === "home" ? 0.85 : 0
+        Behavior on opacity { NumberAnimation { duration: 300 } }
     }
-    Rectangle { id: curtain; anchors.fill: parent; color: look.ink; opacity: 0 }
-    Component.onCompleted: harp.strum(14 * u)
+
+    // ------------------------------------------------------------------ songs
+    SongSelect {
+        id: songs
+        property var rows: []               // {t, a, len, src} from the music folders, {t, a, src, art, icon, when, j} from other apps
+        property bool mpv: true
+        property string group: ""           // "" for everything, else a source
+        readonly property var groups: {
+            const n = {}, order = [];
+            for (const r of rows) { if (!(r.src in n)) { n[r.src] = 0; order.push(r.src); } n[r.src]++; }
+            return order.length > 1 ? [{ name: "", count: rows.length }].concat(order.map(k => ({ name: k, count: n[k] }))) : [];
+        }
+        function fill(m) {
+            const out = m.tracks.map((t, i) => ({ t: t[0], a: t[1], len: t[2], src: t[3] || "Music", i: i }));
+            (m.away || []).forEach((x, j) => out.push({ t: x[0], a: x[1], src: x[2] || "elsewhere", art: x[3], icon: x[4], when: x[5], j: j }));
+            rows = out; mpv = m.mpv;
+            if (group && !out.some(r => r.src === group)) group = "";
+            filter();
+        }
+        function filter() {
+            const q = text.toLowerCase().split(/\s+/).filter(Boolean), out = [];
+            for (let i = 0; i < rows.length; ++i) {
+                const r = rows[i], hay = (r.t + " " + r.a + " " + r.src).toLowerCase();
+                if ((!group || r.src === group) && q.every(w => hay.includes(w))) out.push(i);
+            }
+            model = out;
+        }
+        function pick(g) { if (g === group) return; group = g; link.sound("select", groups.findIndex(x => x.name === g)); filter(); reset(); }
+        function play(row) {
+            const r = rows[model[row]];
+            if (!r) return;
+            link.send(r.j !== undefined ? { c: "away", j: r.j } : { c: "track", i: r.i });
+            link.sound("launch"); stage.idleSince = Date.now();
+        }
+        function ago(t) {
+            const s = Date.now() / 1000 - t;
+            return !t ? "" : s < 3600 ? Math.max(1, Math.round(s / 60)) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago";
+        }
+        x: stage.usable.x; y: stage.usable.y; width: stage.usable.width; height: stage.usable.height
+        look: look; link: link
+        shown: stage.mode === "songs"
+        enabled: shown
+        visible: shown || fading.running
+        onShownChanged: if (shown) { text = ""; input.forceActiveFocus(); } else fading.restart()
+        Timer { id: fading; interval: 700 }
+        hint: groups.length ? "Tab: next source · F2: random song" : "F2 for a random song"
+        note: rows.length + (rows.length === 1 ? " song" : " songs")
+        empty: !mpv ? "Install mpv to play songs from your Music folder." : text ? "No song matches “" + text + "”." : "Your Music folder is empty. Put some songs in it, or add other folders in ~/.config/plectrum/band.conf."
+        describe: (m, i) => {
+            const r = rows[m.modelData] || { t: "", a: "", src: "" }, away = r.j !== undefined, np = stage.np, facts = [];
+            const on = !!np && (away ? !np.ours : np.ours) && np.title === r.t;
+            if (r.len) facts.push(["length", Math.floor(r.len / 60) + ":" + String(r.len % 60).padStart(2, "0")]);
+            if (r.src !== "Music") facts.push([away ? "plays in" : "from", r.src]);
+            if (away && r.when) facts.push(["played", ago(r.when)]);
+            if (on && clock.bpm > 0) facts.push(["tempo", Math.round(clock.bpm) + " BPM"]);
+            if (on && np.key) facts.push(["key", np.key]);
+            return { title: r.t, sub: r.a, on: on, icon: away ? r.icon : "", thumb: away ? r.art || "" : "", tag: on ? (stage.playing ? "now playing" : "paused") : "",
+                     art: on ? np.art : away ? r.art || "" : "", facts: facts };
+        }
+        extras: Repeater {
+            model: songs.groups
+            MouseArea {
+                id: pill
+                required property var modelData
+                required property int index
+                readonly property bool on: songs.group === modelData.name
+                width: label.implicitWidth + 34 * stage.u; height: 46 * stage.u
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                scale: pressed ? 0.94 : containsMouse ? 1.06 : 1
+                Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
+                onEntered: link.sound("hover", index + 2)
+                onClicked: songs.pick(modelData.name)
+                Rectangle {
+                    anchors.fill: parent; radius: height / 2
+                    color: pill.on ? look.c.accent : pill.containsMouse ? look.c.b3 : look.c.b4
+                    Behavior on color { ColorAnimation { duration: 160 } }
+                }
+                Text {
+                    id: label
+                    anchors.centerIn: parent
+                    text: (pill.modelData.name || "all") + "  " + pill.modelData.count
+                    textFormat: Text.PlainText
+                    font { family: look.font; weight: 700; pixelSize: 21 * stage.u }
+                    color: pill.on ? "#1a1420" : "white"
+                }
+            }
+        }
+        onTyped: { filter(); stage.idleSince = Date.now(); }
+        onLaunched: row => play(row)
+        onRandomised: play(list.currentIndex)
+        onClosed: stage.back()
+        onKeyed: e => {
+            if (e.key === Qt.Key_Escape) stage.back();
+            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && list.count) play(Math.max(0, list.currentIndex));
+            else if ((e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) && groups.length) {
+                const at = groups.findIndex(x => x.name === group), n = groups.length;
+                pick(groups[(at + (e.key === Qt.Key_Tab ? 1 : n - 1)) % n].name);
+            }
+            else return;
+            e.accepted = true;
+        }
+    }
+
+    Leave {
+        x: stage.usable.x; y: stage.usable.y; width: stage.usable.width; height: stage.usable.height
+        look: look; link: link; u: stage.u; k: stage.k
+        shown: stage.mode === "leave"
+        onStay: stage.back()
+        onPlain: what => { session[what](); stage.mode = "home"; }
+        onConfirmed: what => exit.start(what)
+    }
+    Settings {
+        id: settings
+        x: shown ? stage.usable.x : stage.usable.x - width - 20
+        y: stage.usable.y; height: stage.usable.height
+        look: look; link: link; u: stage.u
+        shown: stage.mode === "settings"
+        ownWallpaper: stage.ownWallpaper; hour12: stage.hour12; trail: stage.trail
+        onTouched: stage.idleSince = Date.now()
+        onConfigure: (key, value) => stage.configure(key, value)
+        onSystem: { stage.run("settings"); stage.mode = "home"; }
+    }
+    readonly property alias picker: settings.picker
+
+    // ------------------------------------------------------------------ small things on top
+    Repeater {          // the skin's cursor trail, while the pointer is over the desktop
+        id: tail
+        readonly property var art: stage.trail && link.config.skin_cursor !== false ? look.pic("trail") : null
+        property int next: 0
+        property point last: Qt.point(-1, -1)
+        function add(x, y) {
+            if (!art) return;
+            const d = Math.hypot(x - last.x, y - last.y), gap = 7 * stage.u;
+            if (last.x >= 0 && d < 400)
+                for (let s = gap; s <= d; s += gap * Math.max(1, d / gap / 14)) itemAt(next = (next + 1) % count)?.show(last.x + (x - last.x) * s / d, last.y + (y - last.y) * s / d);
+            if (d >= gap || last.x < 0) last = Qt.point(x, y);
+        }
+        model: art ? 90 : 0
+        Image {
+            id: puff
+            function show(px, py) { x = px - width / 2; y = py - height / 2; fade.restart(); }
+            width: Math.min(90, tail.art ? tail.art.w * 0.62 : 0) * stage.u; height: tail.art ? width * tail.art.h / tail.art.w : 0
+            source: tail.art ? tail.art.src : ""
+            opacity: 0; visible: opacity > 0
+            mipmap: true
+            NumberAnimation { id: fade; target: puff; property: "opacity"; from: 0.75; to: 0; duration: 220 }
+        }
+    }
+    Repeater {          // rings where somebody clicked the desktop
+        id: rings
+        property int next: 0
+        function at(x, y) { const r = itemAt(next); next = (next + 1) % count; if (r) r.show(x, y); }
+        model: 6
+        Rectangle {
+            id: ring
+            function show(px, py) { x = px - width / 2; y = py - height / 2; go.restart(); }
+            width: 64 * stage.u; height: width; radius: width / 2
+            color: "transparent"
+            border { width: 3 * stage.u; color: look.c.accent }
+            opacity: 0; visible: opacity > 0
+            ParallelAnimation {
+                id: go
+                NumberAnimation { target: ring; property: "scale"; from: 0.3; to: 1.3; duration: 450; easing.type: Easing.OutCubic }
+                NumberAnimation { target: ring; property: "opacity"; from: 0.9; to: 0; duration: 450; easing.type: Easing.OutQuad }
+            }
+        }
+    }
+    Item {
+        id: toast
+        property bool waiting: false
+        function say(text, wait) { if (text) words.text = text; waiting = wait; up = text !== ""; if (text && !wait) hide.restart(); else hide.stop(); }
+        property bool up: false
+        Timer { id: hide; interval: 6000; onTriggered: toast.up = false }
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: up ? stage.usable.y + stage.usable.height - 150 * stage.u : stage.height + 20
+        width: words.implicitWidth + 110 * stage.u; height: 70 * stage.u
+        Behavior on y { NumberAnimation { duration: 500; easing.type: Easing.OutExpo } }
+        Slant { anchors.fill: parent; radius: 12 * stage.u; color: look.c.accent }
+        Slant { x: 8 * stage.u; width: parent.width - x; height: parent.height; radius: 12 * stage.u; color: look.c.b5 }
+        Text { id: words; anchors.centerIn: parent; textFormat: Text.PlainText; font { family: look.font; weight: 700; pixelSize: 26 * stage.u } color: "white" }
+    }
+    Rectangle { id: curtain; anchors.fill: parent; color: "black"; opacity: 0; visible: opacity > 0 }
 }

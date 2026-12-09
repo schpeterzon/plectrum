@@ -1,0 +1,29 @@
+#version 440
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    float time;
+    float unit;
+    float pulse;
+    vec4 deep;
+    vec4 mid;
+    vec4 warm;
+    vec2 size;
+};
+//TRI
+void main()
+{
+    vec2 p = qt_TexCoord0 * size, q = p / unit;
+    float y = qt_TexCoord0.y;
+    vec3 c = y < 0.55 ? mix(deep.rgb, mid.rgb, y / 0.55) : mix(mid.rgb, warm.rgb, (y - 0.55) / 0.45);
+    float t = 0.0, s = 1.0;
+    for (int i = 0; i < 5; ++i) {
+        float k = 620.0 * pow(0.65, float(i)) * unit;
+        t += triangles(vec2(p.x, p.y + time * k * 0.055 + k * float(i) * 0.37), k, float(i) * 11.0, 0.66 - 0.06 * float(i));
+    }
+    c = t > 0.0 ? c + (c * 0.5 + 0.06) * min(t, 1.6) * (0.42 + 0.22 * pulse) : c * (1.0 + max(t, -1.4) * 0.3);
+    c += (hash(floor(p), 2.0) - 0.5) / 160.0;       // dither
+    fragColor = vec4(c, 1.0) * qt_Opacity;
+}

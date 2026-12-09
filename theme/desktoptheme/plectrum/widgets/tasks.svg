@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="120" viewBox="0 0 400 120"><defs><style type="text/css" id="current-color-scheme">.ColorScheme-Text{color:#ffefd2;}.ColorScheme-Background{color:#20101a;}
-.ColorScheme-Highlight{color:#ff7633;}.ColorScheme-NeutralText{color:#ffb12f;}.ColorScheme-ViewBackground{color:#180b13;}</style></defs>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="120" viewBox="0 0 400 120"><defs><style type="text/css" id="current-color-scheme">.ColorScheme-Text{color:#ffffff;}.ColorScheme-Background{color:#24222a;}
+.ColorScheme-Highlight{color:#ff66ab;}.ColorScheme-NeutralText{color:#ffcc22;}.ColorScheme-ViewBackground{color:#18171c;}</style></defs>
 <g id="normal-topleft"><rect x="0" y="0" width="8" height="8" fill="#000" fill-opacity="0"/><path d="M8 8 L0 8 A8 8 0 0 1 8 0 Z" class="ColorScheme-Text" fill="currentColor" fill-opacity="0.06"/></g>
 <g id="normal-top"><rect x="8" y="0" width="12" height="8" fill="#000" fill-opacity="0"/><rect x="8" y="0" width="12" height="8" class="ColorScheme-Text" fill="currentColor" fill-opacity="0.06"/></g>
 <g id="normal-topright"><rect x="20" y="0" width="8" height="8" fill="#000" fill-opacity="0"/><path d="M20 8 L28 8 A8 8 0 0 0 20 0 Z" class="ColorScheme-Text" fill="currentColor" fill-opacity="0.06"/></g>

@@ -3,12 +3,12 @@
     "KPlugin": {
         "Authors": [{ "Name": "Plectrum" }],
         "Category": "Application Launchers",
-        "Description": "Full-screen launcher: type, strum, launch",
+        "Description": "Full-screen launcher that works like song select",
         "Icon": "plectrum",
         "Id": "org.plectrum.setlist",
         "License": "MIT",
-        "Name": "Plectrum Setlist",
-        "Version": "2.0"
+        "Name": "Plectrum Launcher",
+        "Version": "3.0"
     },
     "X-Plasma-API-Minimum-Version": "6.0",
     "X-Plasma-Provides": ["org.kde.plasma.launchermenu"]

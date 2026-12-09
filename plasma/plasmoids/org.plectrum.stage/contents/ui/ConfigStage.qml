@@ -4,23 +4,13 @@ import org.kde.kcmutils as KCM
 import org.kde.kirigami as Kirigami
 
 KCM.SimpleKCM {
-    property string cfg_finish
-    property alias cfg_coverColours: cover.checked
     property alias cfg_ownWallpaper: own.checked
-    property alias cfg_hoverStrum: strum.checked
     property alias cfg_hour12: hour12.checked
-    readonly property var names: ["auto", "sunburst", "surf", "midnight", "bubblegum"]
+    property alias cfg_trail: trail.checked
 
     Kirigami.FormLayout {
-        QQC2.ComboBox {
-            Kirigami.FormData.label: "Finish:"
-            model: ["Follow the colour scheme", "Sunburst", "Surf green", "Midnight", "Bubblegum"]
-            currentIndex: Math.max(0, names.indexOf(cfg_finish))
-            onActivated: i => cfg_finish = names[i]
-        }
-        QQC2.CheckBox { id: cover; Kirigami.FormData.label: "Backdrop:"; text: "Tint it with the album cover" }
-        QQC2.CheckBox { id: own; text: "Show my wallpaper instead" }
-        QQC2.CheckBox { id: strum; Kirigami.FormData.label: "Strings:"; text: "Play when the pointer crosses them" }
+        QQC2.CheckBox { id: own; Kirigami.FormData.label: "Background:"; text: "Show my own wallpaper" }
+        QQC2.CheckBox { id: trail; Kirigami.FormData.label: "Pointer:"; text: "Draw the skin's trail on the desktop" }
         QQC2.CheckBox { id: hour12; Kirigami.FormData.label: "Clock:"; text: "12-hour" }
     }
 }

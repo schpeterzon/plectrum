@@ -1,0 +1,25 @@
+#version 440
+// The standard circle: white ring, coloured inside, triangles rising through it.
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    float time;
+    float px;
+    float flash;
+    vec4 tint;
+};
+//TRI
+void main()
+{
+    vec2 q = (qt_TexCoord0 - 0.5) * px;
+    float r = length(q), R = px * 0.5 - 1.0, inner = R * 0.872;
+    vec2 p = qt_TexCoord0 * px;
+    vec3 c = mix(tint.rgb * 1.06 + 0.04, tint.rgb * vec3(0.90, 0.84, 0.90), qt_TexCoord0.y);
+    float t = triangles(p + vec2(0.0, time * px * 0.034), px * 0.52, 3.0, 0.8) + triangles(p + vec2(0.0, time * px * 0.026), px * 0.33, 9.0, 0.6) + triangles(p + vec2(0.0, time * px * 0.02), px * 0.2, 21.0, 0.5);
+    c += t > 0.0 ? (1.0 - c) * t * 0.24 : c * vec3(0.8, 1.2, 0.9) * t * 0.14;
+    c = mix(c, vec3(1.0), flash);
+    c = mix(c, vec3(1.0), clamp(r - inner + 0.5, 0.0, 1.0));
+    fragColor = vec4(c, 1.0) * clamp(R - r + 0.5, 0.0, 1.0) * qt_Opacity;
+}

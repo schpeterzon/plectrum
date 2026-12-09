@@ -3,7 +3,7 @@
     "KPlugin": {
         "Authors": [{ "Name": "Plectrum" }],
         "Category": "",
-        "Description": "Lets Plectrum play a note when windows open, close, minimise or maximise",
+        "Description": "Lets Plectrum play a sound when windows open, close, minimise or maximise",
         "EnabledByDefault": false,
         "Id": "plectrum_events",
         "License": "MIT",

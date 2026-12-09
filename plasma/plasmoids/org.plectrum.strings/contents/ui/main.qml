@@ -19,11 +19,11 @@ PlasmoidItem {
     toolTipSubText: np ? np.artist : "Nothing playing"
     Plasmoid.status: np || streak > 4 ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
 
-    Look { id: theme; finish: Plasmoid.configuration.finish }
+    Look { id: theme; skin: link.look }
     Link {
         id: link
         frames: !root.gaming
-        onFrame: f => root.fed(f.q ? null : f.m)
+        onFrame: f => { if (f.q || f.m) root.fed(f.q ? null : f.m); }
         onMessage: m => {
             if (m.t === "tap") {
                 root.streak = m.n;
@@ -55,48 +55,45 @@ PlasmoidItem {
     compactRepresentation: MouseArea {
         id: mini
         readonly property bool upright: Plasmoid.formFactor === PlasmaCore.Types.Vertical
-        Layout.minimumWidth: upright ? 0 : height * 4.6
-        Layout.preferredWidth: upright ? -1 : height * 6.2
+        property var levels: [0, 0, 0, 0, 0]
+        Layout.minimumWidth: upright ? 0 : height + label.width + (label.text ? height * 0.35 : 0)
         Layout.minimumHeight: upright ? width : 0
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-        onClicked: m => { if (m.button === Qt.MiddleButton) link.player("toggle"); else root.expanded = !root.expanded; }
+        onEntered: link.sound("hover", 1)
+        onClicked: m => { if (m.button === Qt.MiddleButton) link.player("toggle"); else { link.sound("select"); root.expanded = !root.expanded; } }
         onWheel: w => link.player(w.angleDelta.y > 0 ? "prev" : "next")
 
-        Harp {
-            id: harp
-            anchors.fill: parent
-            visible: !mini.upright
-            clip: true
-            look: theme
-            unit: height / 130
-            pitch: height / 11
-            cx: height * 0.62
-            discRadius: disc.width / 2
-            fillet: height * 0.42
-            thickness: 1.15
-            opacity: label.visible ? 0.32 : 1
-            Behavior on opacity { NumberAnimation { duration: 200 } }
-        }
-        Disc {
-            id: disc
-            property real spin: 0
-            look: theme
-            cover: root.np ? root.np.art : ""
-            x: (mini.upright ? mini.width / 2 : harp.cx) - width / 2
+        Row {           // five small bars while something plays, a note otherwise
+            id: meter
+            visible: root.playing
+            x: (parent.height - width) / 2
+            width: parent.height * 0.48; height: parent.height * 0.5
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(mini.height, mini.width) * (root.np ? 0.64 : 0.0)
-            height: width
-            Behavior on width { NumberAnimation { duration: 700; easing.type: Easing.OutElastic } }
+            spacing: width * 0.09
+            Repeater {
+                model: 5
+                Rectangle {
+                    required property int index
+                    anchors.bottom: parent.bottom
+                    width: meter.width * 0.128; radius: width / 2
+                    height: Math.max(width, meter.height * mini.levels[index])
+                    color: theme.c.accent
+                    Behavior on height { NumberAnimation { duration: 90 } }
+                }
+            }
         }
+        Glyph { visible: !root.playing; x: (parent.height - width) / 2; anchors.verticalCenter: parent.verticalCenter; width: parent.height * 0.46; name: "music" }
         Text {
             id: label
-            visible: !mini.upright && (mini.containsMouse || root.streak > 4)
-            anchors { left: parent.left; leftMargin: parent.height * 1.35; right: parent.right; verticalCenter: parent.verticalCenter }
-            text: root.streak > 4 ? "×" + root.streak : root.np ? root.np.title : "Nothing playing"
+            visible: !mini.upright
+            x: parent.height * 1.02
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, mini.height * 6)
+            text: mini.upright ? "" : root.streak > 4 ? root.streak + "x" : root.np ? root.np.title : ""
             elide: Text.ElideRight; textFormat: Text.PlainText
-            font { family: theme.sign; pixelSize: mini.height * (root.streak > 4 ? 0.56 : 0.36) }
-            color: root.streak > 99 ? theme.strings[2] : theme.cream
+            font { family: root.streak > 4 ? theme.round : theme.font; weight: root.streak > 4 ? 600 : 700; pixelSize: mini.height * (root.streak > 4 ? 0.56 : 0.36) }
+            color: root.streak > 99 ? "#ffcc22" : "white"
             transformOrigin: Item.Left
         }
         SequentialAnimation {
@@ -104,10 +101,10 @@ PlasmoidItem {
             NumberAnimation { target: label; property: "scale"; to: 1.16; duration: 30 }
             NumberAnimation { target: label; property: "scale"; to: 1; duration: 170; easing.type: Easing.OutBack }
         }
-        Text {          // a long streak just snapped
+        Text {          // combo break
             id: lost
-            x: label.x; color: theme.strings[0]; opacity: 0
-            font: label.font
+            x: label.x; color: "#ff6680"; opacity: 0
+            font { family: theme.round; weight: 600; pixelSize: mini.height * 0.56 }
             ParallelAnimation {
                 id: fall
                 NumberAnimation { target: lost; property: "opacity"; from: 1; to: 0; duration: 700; easing.type: Easing.InQuad }
@@ -117,92 +114,288 @@ PlasmoidItem {
         }
         Connections {
             target: root
-            function onFed(levels) { harp.levels = levels; if (levels) harp.still = false; }
-            function onTapped(snapped) {
-                harp.pluck(Math.floor(Math.random() * 6), 0.5 + Math.random() * 0.3, mini.height * 0.1);
-                bump.restart();
-                if (snapped) { lost.text = "×" + snapped; fall.restart(); harp.strum(mini.height * 0.4); }
+            function onFed(m) {
+                const edge = [0, 3, 9, 26, 70, 160];
+                mini.levels = m ? [0, 1, 2, 3, 4].map(i => Math.min(1, Math.sqrt(Math.max.apply(null, m.slice(edge[i], edge[i + 1])) / 255) * (1 + i * 0.15))) : [0, 0, 0, 0, 0];
             }
-        }
-        FrameAnimation {
-            running: !root.gaming && mini.visible && (root.playing || !harp.still || disc.spin > 0.01)
-            onTriggered: {
-                const dt = Math.min(frameTime, 0.05);
-                harp.step(dt);
-                disc.spin += ((root.playing ? 1 : 0) - disc.spin) * Math.min(1, dt * 2.2);
-                disc.angle = (disc.angle - dt * disc.spin * 1.9) % 6.2831853;
+            function onTapped(snapped) {
+                if (root.streak > 4) bump.restart();
+                if (snapped) { lost.text = snapped + "x"; fall.restart(); }
             }
         }
     }
 
     fullRepresentation: Item {
         id: full
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 19
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 25
+        readonly property real g: Kirigami.Units.gridUnit
+        readonly property var np: root.np
+        readonly property string song: np ? np.title + "\n" + np.artist : ""
+        Layout.preferredWidth: g * 24
+        Layout.preferredHeight: g * 17.5
         Layout.minimumWidth: Layout.preferredWidth
         Layout.minimumHeight: Layout.preferredHeight
-        ColumnLayout {
-            anchors { fill: parent; margins: Kirigami.Units.gridUnit * 0.8 }
-            spacing: Kirigami.Units.smallSpacing
-            Disc {
-                id: bigDisc
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 12.5
-                Layout.preferredHeight: Layout.preferredWidth
-                look: theme
-                cover: root.np ? root.np.art : ""
-                FrameAnimation { running: root.expanded && root.playing; onTriggered: bigDisc.angle = (bigDisc.angle - frameTime * 1.9) % 6.2831853 }
+
+        // everything arrives one after another each time it opens
+        property real enter: 1
+        function part(i) { return Math.max(0, Math.min(1, enter * 1.5 - i * 0.13)); }
+        Connections {
+            target: root
+            function onExpandedChanged() { if (root.expanded) { full.enter = 0; opening.restart(); } }
+        }
+        NumberAnimation { id: opening; target: full; property: "enter"; to: 1; duration: 800; easing.type: Easing.OutCubic }
+        // and a new song slides in
+        property real swap: 1
+        onSongChanged: { swap = 0; swapping.restart(); }
+        NumberAnimation { id: swapping; target: full; property: "swap"; to: 1; duration: 650; easing.type: Easing.OutExpo }
+
+        function clock(s) { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+
+        // ------------------------------------------------------------ the cover
+        Rectangle {
+            id: hero
+            width: parent.width; height: full.g * 10.6
+            radius: full.g * 0.6
+            clip: true
+            color: theme.c.head
+            opacity: full.part(0)
+            Field { anchors.fill: parent; look: theme; unit: 0.32; time: 4; visible: blur.status !== Image.Ready }
+            Image {         // the cover again, so small that it comes out blurred
+                id: blur
+                anchors.fill: parent
+                source: full.np ? full.np.art : ""
+                sourceSize: Qt.size(24, 24)
+                fillMode: Image.PreserveAspectCrop
+                smooth: true
+                asynchronous: true
+                opacity: status === Image.Ready ? 0.9 : 0
+                Behavior on opacity { NumberAnimation { duration: 500 } }
             }
-            Text {
-                Layout.fillWidth: true
-                Layout.topMargin: Kirigami.Units.largeSpacing
-                horizontalAlignment: Text.AlignHCenter
-                text: root.np ? root.np.title : "Nothing playing"
-                elide: Text.ElideRight; textFormat: Text.PlainText
-                font { family: theme.sign; pixelSize: Kirigami.Units.gridUnit * 1.35 }
-                color: Kirigami.Theme.textColor
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "#400d0a14" }
+                    GradientStop { position: 0.55; color: "#a00d0a14" }
+                    GradientStop { position: 1; color: "#f00d0a14" }
+                }
             }
-            PC.Label {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: root.np ? [root.np.artist || root.np.player, root.np.key].filter(Boolean).join("  ·  ") : "Press play for your Music folder"
-                elide: Text.ElideRight; textFormat: Text.PlainText
-                opacity: 0.75
-            }
-            PC.Slider {
-                id: seek
-                Layout.fillWidth: true
-                enabled: !!root.np && root.np.len > 0 && root.np.seek
-                onMoved: link.player("seek", value * root.np.len)
-                Timer { interval: 500; repeat: true; triggeredOnStart: true; running: root.expanded && !seek.pressed; onTriggered: seek.value = root.np && root.np.len ? link.position() / root.np.len : 0 }
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: Kirigami.Units.largeSpacing
+            Row {           // a small visualiser along the bottom
+                id: viz
+                property var levels: new Array(40).fill(0)
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: full.g * 0.6 }
+                height: full.g * 2.2
+                spacing: full.g * 0.12
+                opacity: root.playing ? 0.75 : 0
+                Behavior on opacity { NumberAnimation { duration: 400 } }
                 Repeater {
-                    model: ["prev", "toggle", "next", "mute"]
+                    model: 40
                     Rectangle {
+                        required property int index
+                        anchors.bottom: parent.bottom
+                        width: (viz.width - 39 * viz.spacing) / 40
+                        height: Math.max(width * 0.6, viz.height * viz.levels[index])
+                        radius: width / 2
+                        color: theme.combo(Math.floor(index / 10))
+                        Behavior on height { NumberAnimation { duration: 110; easing.type: Easing.OutQuad } }
+                    }
+                }
+                Connections {
+                    target: root
+                    enabled: root.expanded
+                    function onFed(m) {
+                        if (!m) { viz.levels = new Array(40).fill(0); return; }
+                        const out = [];
+                        for (let i = 0; i < 40; ++i) {      // spread like we hear: bass on a few bars, treble lifted so it shows
+                            const a = Math.floor(Math.pow(i / 40, 2) * 190), b = Math.max(a + 1, Math.floor(Math.pow((i + 1) / 40, 2) * 190));
+                            out.push(Math.min(1, Math.sqrt(Math.max.apply(null, m.slice(a, b)) / 255) * (0.9 + i / 40)));
+                        }
+                        viz.levels = out;
+                    }
+                }
+            }
+
+            Kirigami.ShadowedImage {
+                id: art
+                x: full.g; y: full.g
+                width: full.g * 7.4; height: width
+                radius: full.g * 0.45
+                shadow { size: full.g * 1.2; color: "#a0000000"; yOffset: full.g * 0.2 }
+                color: theme.c.b4
+                source: full.np ? full.np.art : ""
+                sourceSize: Qt.size(256, 256)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                opacity: full.part(1)
+                scale: (0.85 + 0.15 * full.part(1)) * (0.92 + 0.08 * full.swap)
+                Glyph { anchors.centerIn: parent; width: parent.width * 0.36; name: "music"; visible: parent.status !== Image.Ready; ink: String(theme.c.accent) }
+            }
+            Column {
+                x: art.x + art.width + full.g
+                width: parent.width - x - full.g
+                y: full.g * 1.1
+                spacing: full.g * 0.25
+                opacity: full.part(2) * full.swap
+                transform: Translate { x: (1 - full.part(2)) * full.g * 2 + (1 - full.swap) * full.g * 3 }
+                Flow {          // which player; the others are a click away
+                    width: parent.width
+                    spacing: full.g * 0.3
+                    Repeater {
+                        model: full.np ? [{ name: full.np.name, id: full.np.player, playing: full.np.playing, current: true }].concat(full.np.others || []).slice(0, 4) : []
+                        MouseArea {
+                            id: chip
+                            required property var modelData
+                            readonly property bool current: !!modelData.current
+                            width: chipText.implicitWidth + full.g * (modelData.playing ? 1.9 : 1.1); height: full.g * 1.25
+                            hoverEnabled: true
+                            cursorShape: current ? Qt.ArrowCursor : Qt.PointingHandCursor
+                            scale: containsMouse && !current ? 1.07 : 1
+                            Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
+                            onEntered: if (!current) link.sound("hover", 2)
+                            onClicked: if (!current) { link.sound("select", 2); link.send({ c: "use", name: modelData.name }); }
+                            Rectangle {
+                                anchors.fill: parent; radius: height / 2
+                                color: chip.current ? theme.c.accent : chip.containsMouse ? "#30ffffff" : "transparent"
+                                border { width: chip.current ? 0 : 1; color: "#70ffffff" }
+                                Behavior on color { ColorAnimation { duration: 150 } }
+                            }
+                            Rectangle {     // a dot that breathes while it plays
+                                visible: chip.modelData.playing
+                                x: full.g * 0.45; anchors.verticalCenter: parent.verticalCenter
+                                width: full.g * 0.38; height: width; radius: width / 2
+                                color: chip.current ? "#26301a" : "#b3ff66"
+                                SequentialAnimation on opacity { running: chip.modelData.playing && root.expanded; loops: Animation.Infinite; NumberAnimation { to: 0.35; duration: 600; easing.type: Easing.InOutSine } NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine } }
+                            }
+                            Text {
+                                id: chipText
+                                anchors { right: parent.right; rightMargin: full.g * 0.55; verticalCenter: parent.verticalCenter }
+                                text: String(chip.modelData.id).toUpperCase()
+                                textFormat: Text.PlainText
+                                font { family: theme.font; weight: 700; pixelSize: full.g * 0.62; letterSpacing: full.g * 0.04 }
+                                color: chip.current ? "#26301a" : "white"
+                            }
+                        }
+                    }
+                }
+                Text { width: parent.width; text: full.np ? full.np.title : "Nothing playing"; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: theme.font; weight: 700; pixelSize: full.g * 1.45 } lineHeight: 0.95; color: "white" }
+                Text { width: parent.width; text: full.np ? full.np.artist || full.np.player : "Press play for your Music folder"; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: theme.font; weight: 600; pixelSize: full.g * 0.95 } color: "#e8ffffff" }
+                Text { width: parent.width; visible: text !== ""; text: full.np && full.np.album !== full.np.artist ? full.np.album : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: theme.font; weight: 600; pixelSize: full.g * 0.8 } color: theme.c.dim }
+            }
+        }
+
+        // ------------------------------------------------------------ where we are in the song
+        Item {
+            id: bar
+            property real at: 0
+            readonly property bool can: !!full.np && full.np.len > 0 && full.np.seek
+            readonly property bool hot: seek.containsMouse || seek.pressed
+            anchors { left: parent.left; right: parent.right; top: hero.bottom; topMargin: full.g * 0.9 }
+            height: full.g * 1.2
+            opacity: full.part(3)
+            FrameAnimation {
+                running: root.expanded && !seek.pressed && !!full.np
+                onTriggered: bar.at = full.np && full.np.len ? Math.min(1, link.position() / full.np.len) : 0
+            }
+            Text { id: now; anchors.verticalCenter: parent.verticalCenter; width: full.g * 2.6; text: full.clock(bar.at * (full.np ? full.np.len : 0)); font { family: theme.font; weight: 700; pixelSize: full.g * 0.75 } color: theme.c.dim; horizontalAlignment: Text.AlignLeft }
+            Text { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: full.g * 2.6; text: full.np && full.np.len ? full.clock(full.np.len) : "--:--"; font { family: theme.font; weight: 700; pixelSize: full.g * 0.75 } color: theme.c.dim; horizontalAlignment: Text.AlignRight }
+            Rectangle {
+                id: track
+                anchors { left: now.right; right: parent.right; rightMargin: full.g * 2.6; verticalCenter: parent.verticalCenter }
+                height: full.g * (bar.hot ? 0.5 : 0.3); radius: height / 2
+                color: theme.c.b3
+                Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+                Rectangle {
+                    width: Math.max(parent.height, parent.width * bar.at); height: parent.height; radius: parent.radius
+                    visible: bar.at > 0
+                    gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: theme.c.accent } GradientStop { position: 1; color: theme.combo(1) } }
+                }
+                Rectangle {     // the knob, when the pointer is near
+                    x: parent.width * bar.at - width / 2; anchors.verticalCenter: parent.verticalCenter
+                    width: full.g * 1.05; height: width; radius: width / 2
+                    color: "white"
+                    scale: bar.hot && bar.can ? (seek.pressed ? 1.2 : 1) : 0
+                    Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
+                }
+                MouseArea {
+                    id: seek
+                    anchors { fill: parent; topMargin: -full.g * 0.6; bottomMargin: -full.g * 0.6 }
+                    hoverEnabled: true
+                    enabled: bar.can
+                    cursorShape: Qt.PointingHandCursor
+                    function move(x) { bar.at = Math.max(0, Math.min(1, x / width)); }
+                    onPressed: m => move(m.x)
+                    onPositionChanged: m => { if (pressed) move(m.x); }
+                    onReleased: { link.sound("select", 1); link.player("seek", bar.at * full.np.len); }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ the buttons
+        Item {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: full.g * 3.9
+            Row {
+                anchors.centerIn: parent
+                spacing: full.g * 1.1
+                Repeater {
+                    model: ["prev", "toggle", "next"]
+                    MouseArea {
                         id: btn
                         required property string modelData
                         required property int index
                         readonly property bool big: modelData === "toggle"
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * (big ? 3 : 2.3)
-                        Layout.preferredHeight: Layout.preferredWidth
-                        radius: width / 2
-                        color: hov.hovered ? theme.strings[index + 1] : big ? theme.cream : Qt.alpha(theme.cream, 0.13)
-                        scale: tap.pressed ? 0.86 : hov.hovered ? 1.08 : 1
-                        Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 3 } }
-                        Glyph {
-                            anchors.centerIn: parent
-                            width: parent.width * 0.44; height: width
-                            name: btn.big ? (root.playing ? "pause" : "play") : btn.modelData === "mute" ? (link.muted ? "mute" : "sound") : btn.modelData
-                            color: hov.hovered || btn.big ? theme.ink : theme.cream
+                        width: full.g * (big ? 3.6 : 2.6); height: width
+                        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        opacity: full.part(4 + index * 0.5)
+                        scale: (0.5 + 0.5 * full.part(4 + index * 0.5)) * (pressed ? 0.86 : containsMouse ? 1.12 : 1)
+                        Behavior on scale { enabled: full.enter >= 1; NumberAnimation { duration: 480; easing.type: Easing.OutElastic } }
+                        onEntered: link.sound("hover", index)
+                        onClicked: { link.sound("select", index); link.player(modelData); if (big) ring.restart(); else nudge.restart(); }
+                        Rectangle {
+                            anchors.fill: parent; radius: width / 2
+                            color: btn.big ? theme.c.accent : btn.containsMouse ? "#24ffffff" : "transparent"
+                            Behavior on color { ColorAnimation { duration: 150 } }
                         }
-                        HoverHandler { id: hov; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) link.sound("hover", btn.index) }
-                        TapHandler { id: tap; onTapped: { link.sound("select", btn.index); if (btn.modelData === "mute") link.send({ c: "mute", on: !link.muted }); else link.player(btn.modelData); } }
-                        PC.ToolTip { text: btn.modelData === "mute" ? (link.muted ? "Turn desktop sounds on" : "Turn desktop sounds off") : ""; visible: hov.hovered && text !== "" }
+                        Rectangle {     // a ring goes out when you press play
+                            id: wave
+                            anchors.centerIn: parent; width: parent.width; height: width; radius: width / 2
+                            color: "transparent"; border { width: full.g * 0.18; color: theme.c.accent }
+                            opacity: 0
+                            ParallelAnimation {
+                                id: ring
+                                NumberAnimation { target: wave; property: "scale"; from: 1; to: 1.7; duration: 600; easing.type: Easing.OutCubic }
+                                NumberAnimation { target: wave; property: "opacity"; from: 0.8; to: 0; duration: 600; easing.type: Easing.OutQuad }
+                            }
+                        }
+                        Glyph {
+                            id: icon
+                            anchors.centerIn: parent
+                            anchors.horizontalCenterOffset: btn.big && !root.playing ? full.g * 0.12 : 0
+                            width: full.g * (btn.big ? 1.5 : 1.25)
+                            name: btn.big ? (root.playing ? "pause" : "play") : btn.modelData
+                            ink: !btn.big && btn.containsMouse ? String(theme.c.accent) : "#ffffff"
+                            SequentialAnimation {
+                                id: nudge
+                                NumberAnimation { target: icon; property: "anchors.horizontalCenterOffset"; to: (btn.modelData === "next" ? 1 : -1) * full.g * 0.45; duration: 80; easing.type: Easing.OutQuad }
+                                NumberAnimation { target: icon; property: "anchors.horizontalCenterOffset"; to: 0; duration: 420; easing.type: Easing.OutElastic }
+                            }
+                        }
                     }
                 }
+            }
+            MouseArea {
+                id: hush
+                anchors { right: parent.right; rightMargin: full.g * 0.6; verticalCenter: parent.verticalCenter }
+                width: full.g * 2; height: width
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                opacity: full.part(6) * (containsMouse ? 1 : 0.7)
+                scale: pressed ? 0.86 : containsMouse ? 1.12 : 1
+                Behavior on scale { NumberAnimation { duration: 400; easing.type: Easing.OutElastic } }
+                onEntered: link.sound("hover", 4)
+                onClicked: { link.sound("select", 4); link.send({ c: "mute", on: !link.muted }); }
+                Glyph { anchors.centerIn: parent; width: full.g * 1.05; name: link.muted ? "mute" : "sound"; ink: parent.containsMouse ? String(theme.c.accent) : "#ffffff" }
+                PC.ToolTip { text: link.muted ? "Turn desktop sounds on" : "Turn desktop sounds off"; visible: hush.containsMouse }
             }
         }
     }

@@ -1,7 +1,7 @@
 """Listens to what your speakers are playing and works out how to move.
 
-For every 1/60 s block of audio: the energy of 48 bands (8 vibration modes for each
-of the 6 strings), an onset "punch", a beat clock, and (slowly) the musical key.
+For every 1/60 s block of audio: an onset "punch", a beat clock and (slowly) the musical key,
+and 20 times a second the 200 bars of the visualiser.
 Audio is analysed in memory and thrown away; nothing is recorded.
 """
 import math
@@ -19,7 +19,8 @@ FFT = 4096
 NAP = 10                    # seconds of silence before letting the sound card sleep
 LONG = 16384                # long window for pitch
 LAG = 0.023                 # the analysis window hears a beat this late (measured)
-STRINGS, MODES = 6, 8
+BANDS = 48
+BARS, SHORT = 200, 1024     # the visualiser: 47 Hz per bar, like osu!'s
 NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 # Krumhansl-Kessler key profiles
 _MAJ = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
@@ -28,7 +29,7 @@ _MIN = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.3
 
 def _band_matrix():
     """48 log-spaced triangular bands, 32 Hz .. 14 kHz."""
-    n = STRINGS * MODES
+    n = BANDS
     edges = 32 * (14000 / 32) ** (np.arange(-1, n + 1) / (n - 1))
     f = np.fft.rfftfreq(FFT, 1 / SR)
     m = np.zeros((n, len(f)), dtype=np.float32)
@@ -188,9 +189,10 @@ class Analyser:
         self.win = np.hanning(FFT).astype(np.float32)
         self.ring = np.zeros(LONG, dtype=np.float32)
         self.clock, self.keys = BeatClock(), KeyFinder()
-        self.ref = np.full(STRINGS, 1e-4)
-        self.level = np.zeros(STRINGS * MODES)
-        self.prev = np.zeros(STRINGS * MODES)
+        self.short = np.hanning(SHORT).astype(np.float32)
+        self.tilt = (1 + np.arange(BARS) / 12).astype(np.float32)       # treble is weak in every song; let it show
+        self.ref = 1e-3
+        self.prev = np.zeros(BANDS)
         self.flux_ref = 1e-3
         self.punch = 0.0
         self.energy = 0.0
@@ -220,16 +222,16 @@ class Analyser:
         onset = flux / self.flux_ref
         self.clock.push(onset)
         self.punch = max(self.punch * 0.86, onset if onset > 0.35 else 0)
-        # per-string automatic gain, so quiet and loud songs both fill the screen
-        m = mag.reshape(STRINGS, MODES)
-        self.ref = np.maximum(self.ref * 0.9985, np.maximum(m.max(axis=1), 3e-5))
-        target = ((m / self.ref[:, None]) ** 0.75).ravel()
-        self.level = np.where(target > self.level, self.level + (target - self.level) * 0.75, self.level * 0.84)
-        self.energy += (float(target.mean()) - self.energy) * 0.1
+        bars = None
+        if self.n % 3 == 0:
+            bars = np.abs(np.fft.rfft(self.ring[-SHORT:] * self.short))[1:BARS + 1] * self.tilt
+            self.ref = max(self.ref * 0.995, float(bars.max()), 1e-3)           # quiet and loud songs both fill the screen
+            bars = bars / self.ref
+            self.energy += (float(np.sqrt((bars ** 2).mean())) * 3 - self.energy) * 0.25
         key = None
         if hear_key and self.n % 15 == 0:
             key = self.keys.push(self.ring)
-        return {"m": self.level, "p": self.punch, "e": self.energy, "b": self.clock.phase(0.03), "key": key}
+        return {"m": bars, "p": self.punch, "e": self.energy, "b": self.clock.phase(0.03), "key": key}
 
 
 class Ears(threading.Thread):
@@ -257,15 +259,6 @@ class Ears(threading.Thread):
 
     def track_changed(self):
         self.an.track_changed()
-
-    def beat_error(self, division=2):
-        """Seconds between now and the nearest 1/division beat (None without a steady beat)."""
-        c = self.an.clock
-        ph = c.phase(time.monotonic() - self.stamp)
-        if ph is None:
-            return None
-        pos = ph * division
-        return (pos - round(pos)) / division * c.period / FPS
 
     def run(self):
         block = np.zeros(HOP, dtype=np.float32)

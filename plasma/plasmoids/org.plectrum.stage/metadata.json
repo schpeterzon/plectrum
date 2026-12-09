@@ -3,12 +3,12 @@
     "KPlugin": {
         "Authors": [{ "Name": "Plectrum" }],
         "Category": "Containments",
-        "Description": "A desktop you can play: six strings, your music and the main menu",
+        "Description": "The osu!-style desktop: circle, visualiser, menu, songs and skins",
         "Icon": "plectrum",
         "Id": "org.plectrum.stage",
         "License": "MIT",
         "Name": "Plectrum Stage",
-        "Version": "2.0"
+        "Version": "3.0"
     },
     "X-Plasma-API-Minimum-Version": "6.0",
     "X-Plasma-ContainmentType": "Desktop"

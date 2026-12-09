@@ -11,7 +11,50 @@ import wave
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "band"))
-from synth import SR, hz, string  # noqa: E402
+from synth import SR, _band, hz  # noqa: E402
+
+TAU = np.float32(2 * np.pi)
+_rng = np.random.default_rng(6)
+
+
+def string(midi, dur=1.6, tau=0.9, bright=0.6, pos=0.14, drive=1.5, node=0, bend=0.0, bend_time=0.2, pick=0.35):
+    """Render one plucked note as a stereo float32 array.
+
+    tau    ring time of the fundamental     node  touch a harmonic node (2, 3, 4...) for a bell tone
+    bright 0 = thumb, 1 = hard pick         bend  slide this many semitones over bend_time
+    """
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    f0 = hz(midi)
+    # plucking hard stretches the string, so notes start a hair sharp
+    glide = 1 + 0.0045 * bright * np.exp(-t / 0.025)
+    if bend:
+        glide = glide * 2 ** (bend / 12 * np.clip(t / bend_time, 0, 1) ** 1.5)
+    turns = np.cumsum(glide, dtype=np.float64) * (f0 / SR)
+    out = np.zeros((n, 2), dtype=np.float32)
+    top = int(min(30, 8500 // f0)) or 1
+    for k in range(1, top + 1):
+        if node and k % node:
+            continue
+        amp = np.sin(k * np.pi * pos) / k ** (1.25 - 0.45 * bright)
+        amp /= 1 + (k * f0 / (2600 + 3800 * bright)) ** 2
+        if abs(amp) < 1e-3:
+            continue
+        rate = (1 + 0.010 * k * k + (k * f0 / 3000) ** 1.5 * 0.5) / tau
+        m = min(n, int(SR * np.log(abs(amp) / 2e-4) / rate))        # until it is inaudible
+        env = np.float32(amp) * np.exp(-t[:m] * np.float32(rate))
+        stretch = k * np.sqrt(1 + 0.00011 * k * k)
+        for ch, detune in ((0, 0.9993), (1, 1.0007)):
+            x = turns[:m] * (stretch * detune)
+            out[:m, ch] += env * np.sin((x - np.floor(x)).astype(np.float32) * TAU)
+    if pick:
+        m = int(0.012 * SR)
+        click = _band(_rng.uniform(-1, 1, m), 1400, 5200 + 3500 * bright) * np.exp(-np.arange(m) / SR / 0.0025)
+        out[:m] += (click * pick * (0.4 + bright)).astype(np.float32)[:, None]
+    out = np.tanh(out * drive) / np.float32(np.tanh(drive))
+    m = int(n * 0.4)
+    out[-m:] *= np.cos(np.linspace(0, np.pi / 2, m, dtype=np.float32))[:, None] ** 2
+    return out
 
 BPM = 120
 STEP = int(SR * 60 / BPM / 4)           # one sixteenth

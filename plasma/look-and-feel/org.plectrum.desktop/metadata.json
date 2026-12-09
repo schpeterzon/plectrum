@@ -3,7 +3,7 @@
     "KPlugin": {
         "Authors": [{ "Name": "Plectrum" }],
         "Category": "",
-        "Description": "A desktop you can play",
+        "Description": "An osu!-style desktop that wears your osu! skins",
         "Id": "org.plectrum.desktop",
         "License": "MIT",
         "Name": "Plectrum",

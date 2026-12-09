@@ -1,37 +1,54 @@
 #!/usr/bin/env bash
 # Plectrum for KDE Plasma 6.3 or newer (CachyOS/Arch, Fedora, Debian 13).
-#   ./install.sh [--finish sunburst|surf|midnight|bubblegum] [--taps] [--keep-panel] [--reset-layout] [--no-deps]
-#     --taps          a soft click as you type and a streak counter (a small sandboxed system service)
+#   ./install.sh [--skin FILE.osk] [--taps] [--terminal] [--keep-panel] [--reset-layout] [--no-deps]
+#     --skin FILE     start with this osu! skin (you can change it any time)
+#     --taps          hit sounds as you type and a combo counter (a small sandboxed system service)
+#     --terminal      install kitty and zsh, make kitty KDE's terminal and zsh your shell (both follow the skin)
 #     --keep-panel    leave your panels alone
 #     --reset-layout  set up the panel and desktop again (an update normally leaves them as they are)
 #     --no-deps       do not install packages
 set -euo pipefail
+from=$PWD
 cd "$(dirname "$(readlink -f "$0")")"
 . ./lib.sh
-finish=$(cat "$HOME_P/finish" 2>/dev/null || echo sunburst) taps= layout= deps=1
+skin= taps= terminal= layout= deps=1
 while [ $# -gt 0 ]; do
     case $1 in
-        --finish) finish=${2:-}; shift ;;
-        --taps) taps=1 ;; --keep-panel|--reset-layout) layout="$layout $1" ;; --no-deps) deps= ;;
-        -h|--help) sed -n '2,7s/^# \{0,1\}//p' "$0"; exit ;;
+        --skin) skin=$(cd "$from" && readlink -e "${2:-}") || die "There is no file ${2:-}"; shift ;;
+        --taps) taps=1 ;; --terminal) terminal=1 ;; --keep-panel|--reset-layout) layout="$layout $1" ;; --no-deps) deps= ;;
+        -h|--help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit ;;
         *) die "Unknown option: $1 (see --help)" ;;
     esac; shift
 done
-case $finish in sunburst|surf|midnight|bubblegum) ;; *) die "Finishes are sunburst, surf, midnight and bubblegum." ;; esac
 [ "$(id -u)" -ne 0 ] || die "Run this as yourself, not as root. It asks for sudo when it needs it."
 
 if have pacman; then
     plasma="sudo pacman -S --needed plasma-meta konsole dolphin" inst="sudo pacman -S --needed --noconfirm"
     v=$(pacman -Q plasma-workspace 2>/dev/null | cut -d' ' -f2 || true)
-    pk="python python-numpy python-gobject python-mutagen mpv libpulse aurorae"
+    pk="python python-numpy python-gobject python-mutagen python-pillow mpv libpulse aurorae"
+elif [ -e /run/ostree-booted ] && have rpm-ostree; then     # Bazzite, Kinoite, Aurora: dnf is blocked there
+    plasma="rpm-ostree rebase to a KDE image (Kinoite, Aurora or Bazzite)" inst=layer
+    v=$(rpm -q --qf '%{VERSION}' plasma-workspace 2>/dev/null || true)
+    pk="python3 python3-numpy python3-gobject python3-mutagen python3-pillow mpv pulseaudio-libs pulseaudio-utils aurorae"
+    layer() {       # adds only what the image lacks
+        local miss=() p
+        for p; do rpm -q "$p" >/dev/null 2>&1 || miss+=("$p"); done
+        [ ${#miss[@]} -gt 0 ] || return 0
+        say "Adding ${miss[*]} to the system (rpm-ostree, this takes a few minutes)"
+        sudo rpm-ostree install --idempotent --allow-inactive --apply-live "${miss[@]}" && return 0
+        if rpm-ostree status --pending-exit-77 >/dev/null 2>&1; then     # 77: it already staged them, only the live apply failed
+            sudo rpm-ostree install --idempotent --allow-inactive "${miss[@]}" || die "rpm-ostree could not add: ${miss[*]}"
+        fi
+        die "The packages arrive with the next boot. Restart the computer and run ./install.sh again."
+    }
 elif have dnf; then
     plasma="sudo dnf install @kde-desktop-environment" inst="sudo dnf install -y"
     v=$(rpm -q --qf '%{VERSION}' plasma-workspace 2>/dev/null || true)
-    pk="python3 python3-numpy python3-gobject python3-mutagen mpv pulseaudio-libs pulseaudio-utils aurorae"
+    pk="python3 python3-numpy python3-gobject python3-mutagen python3-pillow mpv pulseaudio-libs pulseaudio-utils aurorae"
 elif have apt-get; then
     plasma="sudo apt install kde-plasma-desktop" inst="sudo apt-get install -y"
     v=$(dpkg-query -W -f '${Version}' plasma-workspace 2>/dev/null || true)
-    pk="python3 python3-numpy python3-gi python3-mutagen mpv libpulse0 pulseaudio-utils"
+    pk="python3 python3-numpy python3-gi python3-mutagen python3-pil mpv libpulse0 pulseaudio-utils"
 else die "This needs pacman, dnf or apt."; fi
 
 have plasmashell || die "KDE Plasma is not installed. Install it, log in to a Plasma session and run this again:
@@ -39,6 +56,7 @@ have plasmashell || die "KDE Plasma is not installed. Install it, log in to a Pl
 v=${v#*:}; v=${v%%[-+~]*}        # drop the epoch and the packaging suffix
 [ "$(printf '%s\n' 6.3 "${v:-0}" | sort -V | head -1)" = 6.3 ] || die "Plectrum needs Plasma 6.3 or newer; this is ${v:-unknown}. (Debian: version 13.)"
 
+[ -z "$terminal" ] || pk="$pk kitty zsh zsh-syntax-highlighting zsh-autosuggestions"
 if [ -n "$deps" ]; then
     say "Installing packages"
     $inst $pk
@@ -61,7 +79,7 @@ fi
 say "Copying files"
 mkdir -p "$HOME_P" "$CONF/plectrum" "$CONF/systemd/user" "$CONF/autostart" "$HOME/.local/bin" "$DATA"/{plasma/plasmoids,plasma/look-and-feel,plasma/desktoptheme,aurorae/themes,color-schemes,konsole,sounds,icons/hicolor/scalable/apps,fonts/plectrum,kwin/effects,kwin/scripts}
 put() { rm -rf "$2/$(basename "$1")"; cp -r "$1" "$2/"; }
-for d in band music theme/wallpapers; do put $d "$HOME_P"; done
+for d in band music shell; do put $d "$HOME_P"; done
 rm -rf "$HOME_P/band/__pycache__"
 cp lib.sh apply.sh uninstall.sh "$HOME_P/"
 install -m755 plectrum "$HOME/.local/bin/plectrum"
@@ -73,14 +91,28 @@ done
 put plasma/look-and-feel/org.plectrum.desktop "$DATA/plasma/look-and-feel"
 cp -r plasma/shared "$DATA/plasma/look-and-feel/org.plectrum.desktop/contents/splash/"
 put theme/desktoptheme/plectrum "$DATA/plasma/desktoptheme"
-for t in theme/aurorae/*; do put "$t" "$DATA/aurorae/themes"; done
-cp theme/color-schemes/* "$DATA/color-schemes/"; cp theme/konsole/* "$DATA/konsole/"; cp theme/icons/plectrum.svg "$DATA/icons/hicolor/scalable/apps/"
+cp theme/icons/plectrum.svg "$DATA/icons/hicolor/scalable/apps/"
 mkdir -p "$HOME/.icons"; put theme/cursors/Plectrum "$HOME/.icons"     # KDE does not look for pointers in ~/.local/share/icons everywhere
 put theme/sounds/plectrum "$DATA/sounds"
 put kwin/effects/plectrum_strike "$DATA/kwin/effects"; put kwin/scripts/plectrum_events "$DATA/kwin/scripts"
-cp fonts/*.ttf plasma/shared/fonts/*.ttf "$DATA/fonts/plectrum/"; fc-cache "$DATA/fonts" >/dev/null 2>&1 || true
+rm -f "$DATA"/fonts/plectrum/*; cp fonts/*.ttf plasma/shared/fonts/*.ttf "$DATA/fonts/plectrum/"; fc-cache "$DATA/fonts" >/dev/null 2>&1 || true
 cp band/plectrum-band.service "$CONF/systemd/user/"
-echo "$finish" >"$HOME_P/finish"
+# double-click an .osk file to wear it
+mkdir -p "$DATA/mime/packages" "$DATA/applications"
+cp theme/plectrum-osk.xml "$DATA/mime/packages/"; sed "s#@HOME@#$HOME#" theme/plectrum-skin.desktop >"$DATA/applications/plectrum-skin.desktop"
+update-mime-database "$DATA/mime" >/dev/null 2>&1 || true; update-desktop-database "$DATA/applications" >/dev/null 2>&1 || true
+[ -z "$skin" ] || (cd / && python3 "$HOME_P/band/skin.py" use "$skin" >/dev/null) || say "That skin did not work, so you get the standard one."
+
+if [ -n "$terminal" ]; then
+    have kitty && have zsh || die "--terminal needs kitty and zsh. Install them, or run this without --no-deps."
+    : >"$HOME_P/terminal.wanted"
+    shell=$(getent passwd "$(id -un)" | cut -d: -f7)
+    if [ "$(basename "$shell")" != zsh ]; then
+        say "Making zsh your shell (needs sudo)"
+        [ -f "$HOME_P/old-shell" ] || echo "$shell" >"$HOME_P/old-shell"
+        sudo usermod -s "$(command -v zsh)" "$(id -un)"
+    fi
+fi
 
 if [ -n "$taps" ]; then
     say "Installing the typing service"
@@ -92,11 +124,11 @@ if [ -n "$taps" ]; then
 fi
 
 if in_plasma; then
-    say "Tuning up"
-    bash "$HOME_P/apply.sh" "$finish" $layout
+    say "Setting up the desktop"
+    bash "$HOME_P/apply.sh" $layout
     say "Done. Log out and back in once so every app picks up the font and pointer."
 else
-    printf '[Desktop Entry]\nType=Application\nName=Plectrum setup\nExec=bash "%s" %s %s\nOnlyShowIn=KDE;\n' "$HOME_P/apply.sh" "$finish" "$layout" >"$CONF/autostart/plectrum-setup.desktop"
+    printf '[Desktop Entry]\nType=Application\nName=Plectrum setup\nExec=bash "%s" %s\nOnlyShowIn=KDE;\n' "$HOME_P/apply.sh" "$layout" >"$CONF/autostart/plectrum-setup.desktop"
     say "Done. Log in to a Plasma session and Plectrum sets itself up."
 fi
 say "Undo everything: ~/.local/bin/plectrum uninstall"

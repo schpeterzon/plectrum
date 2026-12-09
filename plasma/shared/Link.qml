@@ -7,7 +7,9 @@ Item {
     readonly property bool online: loader.item ? loader.item.online : false
     property var np: null               // now playing
     property double npStamp: 0
-    property bool muted: false
+    property var look: null             // the current skin, see band/skin.py
+    property var config: ({})
+    readonly property bool muted: !!config.mute
     signal frame(var f)
     signal message(var m)
 
@@ -36,7 +38,9 @@ Item {
                     link.npStamp = Date.now();
                     link.np = m.np;
                 } else if (m.t === "cfg") {
-                    link.muted = m.mute;
+                    link.config = m;
+                } else if (m.t === "look") {
+                    link.look = m.look;
                 }
                 link.message(m);
             }

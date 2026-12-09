@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# plectrum play|pause|next|prev|mute|unmute|volume N|status|finish NAME|uninstall
+# plectrum skin NAME|FILE.osk|random|default, skins, play|pause|next|prev, mute|unmute, volume N, status, uninstall
 P="${XDG_DATA_HOME:-$HOME/.local/share}/plectrum"
 case "${1:-}" in
-    finish) exec bash "$P/apply.sh" "${2:-sunburst}" --finish-only ;;
+    skin) [ -n "${2:-}" ] || { echo "usage: plectrum skin NAME|FILE.osk|random|default" >&2; exit 1; }
+        s=$2; [ ! -e "$s" ] || s=$(readlink -f "$s")
+        err=$(bash "$P/apply.sh" --skin "$s" 2>&1 >/dev/null) && exit 0
+        echo "$err" >&2; [ -t 2 ] || notify-send -a Plectrum -i plectrum "Skin not changed" "$(tail -1 <<<"$err")" 2>/dev/null; exit 1 ;;
+    skins) python3 "$P/band/skin.py" list | python3 -c 'import json,sys; [print(s["name"], "by " + s["author"] if s["author"] else "") for s in json.load(sys.stdin)]' ;;
     uninstall) exec bash "$P/uninstall.sh" ;;
-    ""|-h|--help|help) sed -n '2s/^# /usage: /p' "$0"; echo "finishes: sunburst, surf, midnight, bubblegum" ;;
+    ""|-h|--help|help) sed -n '2s/^# /usage: /p' "$0" ;;
     *) exec python3 "$P/band/main.py" "$@" ;;
 esac

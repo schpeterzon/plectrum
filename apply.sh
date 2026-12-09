@@ -1,28 +1,40 @@
 #!/usr/bin/env bash
 # Switches the running Plasma session over to Plectrum. install.sh runs this for you.
-#   apply.sh [sunburst|surf|midnight|bubblegum] [--keep-panel] [--reset-layout] [--finish-only]
+#   apply.sh [--skin NAME|FILE] [--keep-panel] [--reset-layout]
+# With --skin it only changes the skin. --cursor-only goes back to the settings about the pointer.
 set -uo pipefail
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
-finish=$(cat "$HOME_P/finish" 2>/dev/null || echo sunburst) keep= reset= only=
-for a in "$@"; do
-    case $a in sunburst|surf|midnight|bubblegum) finish=$a ;; --keep-panel) keep=1 ;; --reset-layout) reset=1 ;; --finish-only) only=1 ;; *) die "Unknown option: $a" ;; esac
+keep= reset= only= skin=
+while [ $# -gt 0 ]; do
+    case $1 in --skin) skin=${2:-}; only=1; shift ;; --keep-panel) keep=1 ;; --reset-layout) reset=1 ;; --cursor-only) only=cursor ;; *) die "Unknown option: $1" ;; esac; shift
 done
 in_plasma || die "Run this inside a Plasma session."
-echo "$finish" >"$HOME_P/finish"
 rm -f "$CONF/autostart/plectrum-setup.desktop"
-Name="Plectrum${finish^}"
+
+# --- build the look (an update keeps the skin you have)
+look() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$HOME_P/look.json" "$1" 2>/dev/null; }
+if [ "$only" != cursor ]; then
+    [ -n "$skin" ] || skin=$(look id)
+    python3 "$HOME_P/band/skin.py" use "${skin:-default}" >/dev/null || { [ -z "$only" ] && python3 "$HOME_P/band/skin.py" use default >/dev/null; } || exit 1
+fi
+key=$(look key); [ -n "$key" ] || die "There is no skin yet. Run the installer again."
+pointer=$(look skinCursor)
+grep -qsiE '^ *skin_cursor *= *(no|off|false|0)' "$CONF/plectrum/band.conf" && pointer=
+note kcminputrc "[Mouse]" cursorTheme
+plasma-apply-cursortheme "${pointer:-Plectrum}" >/dev/null 2>&1 || write kcminputrc "[Mouse]" cursorTheme "${pointer:-Plectrum}"
+[ "$only" = cursor ] && exit 0
 
 # --- colours and window frames
 old=$(rawget kdeglobals "[General]" ColorScheme || kreadconfig6 --file kdeglobals --group General --key ColorScheme --default BreezeLight)
-[ -f "$HOME_P/old-scheme" ] || echo "$old" >"$HOME_P/old-scheme"
+[ -f "$HOME_P/old-scheme" ] || { echo "$old" >"$HOME_P/old-scheme"; rawget kdeglobals "[General]" ColorScheme >/dev/null || : >"$HOME_P/old-scheme.unset"; }
 [ -f "$HOME_P/old-global" ] || kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage --default org.kde.breeze.desktop >"$HOME_P/old-global"
 [ -n "$(rawget kdeglobals "[General]" AccentColor)" ] && { note kdeglobals "[General]" AccentColor; unset_key kdeglobals "[General]" AccentColor; }
-plasma-apply-colorscheme "$Name" >/dev/null 2>&1 || say "Could not switch the colour scheme; pick $Name in System Settings."
+plasma-apply-colorscheme "Plectrum$key" >/dev/null 2>&1 || say "Could not switch the colour scheme; pick Plectrum$key in System Settings."
 setk kwinrc "[org.kde.kdecoration2]" library org.kde.kwin.aurorae
-setk kwinrc "[org.kde.kdecoration2]" theme "__aurorae__svg__plectrum-$finish"
+setk kwinrc "[org.kde.kdecoration2]" theme "__aurorae__svg__plectrum-$key"
 setk kwinrc "[org.kde.kdecoration2]" BorderSize Normal
 setk kwinrc "[org.kde.kdecoration2]" BorderSizeAuto false
-img="file://$HOME_P/wallpapers/plectrum-$finish.jpg"
+img=$(look lock)
 setk kscreenlockerrc "[Greeter]" WallpaperPlugin org.kde.image
 setk kscreenlockerrc "[Greeter][Wallpaper][org.kde.image][General]" Image "$img"
 setk kscreenlockerrc "[Greeter][Wallpaper][org.kde.image][General]" PreviewImage "$img"
@@ -30,21 +42,41 @@ before=$(rawget konsolerc "[Desktop Entry]" DefaultProfile || true)
 parent="FALLBACK/"; [ -n "$before" ] && [ "$before" != Plectrum.profile ] && [ -f "$DATA/konsole/$before" ] && parent="$DATA/konsole/$before"
 [ "$before" = Plectrum.profile ] && parent=$(sed -n 's/^Parent=//p' "$DATA/konsole/Plectrum.profile" 2>/dev/null)
 mkdir -p "$DATA/konsole"
-printf '[Appearance]\nColorScheme=%s\n\n[General]\nName=Plectrum\nParent=%s\n' "$Name" "${parent:-FALLBACK/}" >"$DATA/konsole/Plectrum.profile"
+printf '[Appearance]\nColorScheme=%s\n\n[General]\nName=Plectrum\nParent=%s\n' "Plectrum$key" "${parent:-FALLBACK/}" >"$DATA/konsole/Plectrum.profile"
 setk konsolerc "[Desktop Entry]" DefaultProfile Plectrum.profile
+# kitty and zsh read the skin's colours from $HOME_P/terminal (band/theme.py writes them); hook them up once
+if have kitty || [ -d "$CONF/kitty" ]; then
+    k="$CONF/kitty/kitty.conf"
+    mkdir -p "$CONF/kitty"
+    [ -e "$k" ] || { : >"$k"; : >"$HOME_P/kitty.made"; }
+    grep -qsxF "include $HOME_P/terminal/kitty.conf" "$k" \
+        || printf '\n%s\ninclude %s\n' "# plectrum: the colours of your osu! skin (plectrum uninstall removes these lines)" "$HOME_P/terminal/kitty.conf" >>"$k"
+    pkill -USR1 -x kitty 2>/dev/null        # open windows read their settings again
+fi
+z="${ZDOTDIR:-$HOME}/.zshrc"
+if [ -e "$z" ] || [ "$(basename "$(getent passwd "$(id -un)" | cut -d: -f7)")" = zsh ]; then
+    if [ ! -e "$z" ]; then
+        printf '# Made by Plectrum because there was no .zshrc. Add your own lines anywhere.\n[ -r "%s" ] && source "%s"  # plectrum\n' "$HOME_P/shell/basics.zsh" "$HOME_P/shell/basics.zsh" >"$z"
+        : >"$HOME_P/zshrc.made"
+    fi
+    grep -qsF "$HOME_P/shell/plectrum.zsh" "$z" || printf '[ -r "%s" ] && source "%s"  # plectrum\n' "$HOME_P/shell/plectrum.zsh" "$HOME_P/shell/plectrum.zsh" >>"$z"
+fi
+if [ -f "$HOME_P/terminal.wanted" ] && have kitty; then      # install.sh --terminal
+    setk kdeglobals "[General]" TerminalApplication kitty
+    setk kdeglobals "[General]" TerminalService kitty.desktop
+fi
+busctl --user call org.plectrum.Band /org/plectrum/Band org.plectrum.Band Skin >/dev/null 2>&1     # desktop, launcher and sounds
 if [ -n "$only" ]; then refresh; exit 0; fi
 
-# --- style, pointer, type, splash, sound
+# --- style, type, splash, sound
 note plasmarc "[Theme]" name
 plasma-apply-desktoptheme plectrum >/dev/null 2>&1 || write plasmarc "[Theme]" name plectrum
-note kcminputrc "[Mouse]" cursorTheme
-plasma-apply-cursortheme Plectrum >/dev/null 2>&1 || write kcminputrc "[Mouse]" cursorTheme Plectrum
-t=",-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
-setk kdeglobals "[General]" font "Outfit,10.5$t"
-setk kdeglobals "[General]" menuFont "Outfit,10.5$t"
-setk kdeglobals "[General]" toolBarFont "Outfit,10.5$t"
-setk kdeglobals "[General]" smallestReadableFont "Outfit,8.5$t"
-setk kdeglobals "[WM]" activeFont "Outfit,10.5,-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
+t=",-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
+setk kdeglobals "[General]" font "Quicksand,10.5$t"
+setk kdeglobals "[General]" menuFont "Quicksand,10.5$t"
+setk kdeglobals "[General]" toolBarFont "Quicksand,10.5$t"
+setk kdeglobals "[General]" smallestReadableFont "Quicksand,8.5$t"
+setk kdeglobals "[WM]" activeFont "Quicksand,10.5,-1,5,700,0,0,0,0,0,0,0,0,0,0,1"
 setk ksplashrc "[KSplash]" Engine KSplashQML
 setk ksplashrc "[KSplash]" Theme org.plectrum.desktop
 setk kdeglobals "[Sounds]" Theme plectrum
@@ -54,11 +86,10 @@ setk plasma_workspace.notifyrc "[Event/exitkde]" Action ""
 # --- windows
 setk kwinrc "[Plugins]" plectrum_strikeEnabled true
 setk kwinrc "[Plugins]" plectrum_eventsEnabled true
-setk kwinrc "[Plugins]" wobblywindowsEnabled true
 for e in scale glide fade; do setk kwinrc "[Plugins]" ${e}Enabled false; done
 refresh
 for e in scale glide fade; do kwin_call /Effects org.kde.kwin.Effects unloadEffect s $e; done
-for e in plectrum_strike wobblywindows; do kwin_call /Effects org.kde.kwin.Effects loadEffect s $e; done
+kwin_call /Effects org.kde.kwin.Effects loadEffect s plectrum_strike
 
 # --- the stage and the panel (an update leaves them as you have them)
 [ -f "$HOME_P/layout.before" ] || { cp "$CONF/$LAYOUT" "$HOME_P/layout.before"; cp "$CONF/plasmashellrc" "$HOME_P/views.before"; reset=1; } 2>/dev/null
@@ -72,16 +103,17 @@ panels().forEach(function (p) {
     p.remove();
 });
 var p = new Panel;
-p.location = "bottom";
-p.height = 2 * Math.floor(gridUnit * 2.8 / 2);
-p.floating = true;
-["org.plectrum.setlist", "org.kde.plasma.icontasks", "org.kde.plasma.panelspacer", "org.plectrum.strings", "org.kde.plasma.systemtray", "org.kde.plasma.digitalclock", "org.kde.plasma.showdesktop"].forEach(function (type) {
+p.location = "top";
+p.height = 2 * Math.floor(gridUnit * 2.4 / 2);
+p.floating = false;
+["org.plectrum.setlist", "org.kde.plasma.icontasks", "org.kde.plasma.panelspacer", "org.plectrum.strings", "org.kde.plasma.systemtray", "org.kde.plasma.digitalclock"].forEach(function (type) {
     var w = p.addWidget(type);
     if (type === "org.kde.plasma.icontasks" && pins) { w.currentConfigGroup = ["General"]; w.writeConfig("launchers", pins.split(",")); }
 });'
     sleep 2
 fi
 shell_stop
+rm -rf "$HOME_P/wallpapers" "$HOME_P/finish" "$DATA"/aurorae/themes/plectrum-{sunburst,surf,midnight,bubblegum} "$DATA"/{color-schemes,konsole}/Plectrum{Sunburst,Surf,Midnight,Bubblegum}.*
 # wallpapers get no mouse events, so the stage is a desktop containment: swap it in for the folder view
 if [ -n "$reset" ]; then
     awk '/^\[/{c = ($0 ~ /^\[Containments\]\[[0-9]+\]$/)} c && /^plugin=(org\.kde\.plasma\.folder|org\.kde\.desktopcontainment)$/{print "plugin=org.plectrum.stage"; next} {print}' "$CONF/$LAYOUT" >"$CONF/$LAYOUT.new" \

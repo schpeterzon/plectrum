@@ -1,6 +1,3 @@
-[kdeglobals][General]
-ColorScheme=PlectrumSunburst
-
 [kdeglobals][Sounds]
 Theme=plectrum
 
@@ -9,10 +6,6 @@ name=plectrum
 
 [kcminputrc][Mouse]
 cursorTheme=Plectrum
-
-[kwinrc][org.kde.kdecoration2]
-library=org.kde.kwin.aurorae
-theme=__aurorae__svg__plectrum-sunburst
 
 [KSplash]
 Theme=org.plectrum.desktop

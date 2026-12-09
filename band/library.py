@@ -37,6 +37,9 @@ def describe(path):
                 length = round(getattr(f.info, "length", 0) or 0)
         except Exception:       # damaged files must not stop the scan
             pass
+    beatmap = re.match(r"^\d+\s+(.+?) - (.+)$", os.path.basename(os.path.dirname(path)))
+    if beatmap and (not title or title.lower() in ("audio", "song", "track", "music")):    # an osu! Songs folder
+        artist, title = artist or beatmap.group(1), re.sub(r"\s*\[no video\]$", "", beatmap.group(2), flags=re.I)
     if not title:
         stem = re.sub(r"^\d{1,3}[\s._-]+", "", os.path.splitext(os.path.basename(path))[0]).replace("_", " ")
         left, dash, right = stem.partition(" - ")
@@ -95,6 +98,7 @@ def art_for(path):
 
 class Library:
     def __init__(self, folders, on_update):
+        """folders: [(path, label)], label says where a song came from ("Music", "osu!", "Elisa"...)"""
         self.folders, self.on_update = folders, on_update
         self.tracks = []
         self.scanning = threading.Lock()
@@ -117,7 +121,7 @@ class Library:
 
     def _scan(self):
         found, seen, told = [], {}, time.monotonic()
-        for root in self.folders:
+        for root, label in self.folders:
             for folder, dirs, files in os.walk(os.path.expanduser(root)):
                 dirs[:] = sorted(d for d in dirs if not d.startswith("."))
                 for n in sorted(files):
@@ -130,11 +134,13 @@ class Library:
                         continue
                     if st.st_size < 120_000:        # sound effects, not songs
                         continue
+                    if path in seen:            # two sources share a folder
+                        continue
                     old = self.known.get(path)
                     info = old if old and old.get("mtime") == int(st.st_mtime) else \
                         dict(describe(path), mtime=int(st.st_mtime))
                     seen[path] = info
-                    found.append(info)
+                    found.append(dict(info, src=label))
                     if time.monotonic() - told > 2 and len(found) > len(self.tracks):
                         told = time.monotonic()
                         self._publish(found)

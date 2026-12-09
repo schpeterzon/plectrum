@@ -14,11 +14,10 @@ ContainmentItem {
         anchors.fill: parent
         usable: root.usable
         asleep: windows.covered
-        finish: Plasmoid.configuration.finish
-        coverColours: Plasmoid.configuration.coverColours
         ownWallpaper: Plasmoid.configuration.ownWallpaper
-        hoverStrum: Plasmoid.configuration.hoverStrum
         hour12: Plasmoid.configuration.hour12
+        trail: Plasmoid.configuration.trail
+        onConfigure: (key, value) => Plasmoid.configuration[key] = value
     }
 
     // stop drawing while a maximised or fullscreen window hides the desktop

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Use as desktop skin
+Comment=Dress the desktop in this osu! skin
+Icon=plectrum
+Exec=@HOME@/.local/bin/plectrum skin %f
+MimeType=application/x-osu-skin-archive;
+NoDisplay=true
+InitialPreference=1

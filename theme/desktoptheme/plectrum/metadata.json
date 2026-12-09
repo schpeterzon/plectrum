@@ -6,11 +6,11 @@
             }
         ],
         "Category": "",
-        "Description": "Dark wood, cream binding. Follows the colour scheme.",
+        "Description": "Flat and dark. Follows the colour scheme, so it follows the skin.",
         "Id": "plectrum",
         "License": "MIT",
         "Name": "Plectrum",
-        "Version": "2.0",
+        "Version": "3.0",
         "EnabledByDefault": true
     },
     "X-Plasma-API": "5.0"
