@@ -10,6 +10,7 @@ Item {
     property var look: null             // the current skin, see band/skin.py
     property var config: ({})
     property var vol: null              // the speakers: { master: 0-150, off: muted }
+    property var stats: null            // for the player card: { minutes, plays, songs, since }
     readonly property bool muted: !!config.mute
     signal frame(var f)
     signal message(var m)
@@ -44,6 +45,8 @@ Item {
                     link.look = m.look;
                 } else if (m.t === "vol") {
                     link.vol = m;
+                } else if (m.t === "stats") {
+                    link.stats = m;
                 }
                 link.message(m);
             }

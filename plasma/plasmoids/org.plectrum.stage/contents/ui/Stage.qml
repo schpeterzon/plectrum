@@ -21,6 +21,10 @@ Item {
     readonly property point middle: Qt.point(usable.x + usable.width / 2, usable.y + usable.height / 2)
     property real pulse: 0
     property real beat: -1
+    property int beatNo: 0                  // which beat of the bar: from an osu! song's timing, else counted
+    property bool kiai: false               // an osu! song's kiai time: everything shines on every beat
+    property real kiaiAmount: kiai && playing ? 1 : 0
+    Behavior on kiaiAmount { NumberAnimation { duration: 600 } }
     property real time: 0
     property double idleSince: Date.now()
     property double movedAt: Date.now()
@@ -32,7 +36,10 @@ Item {
         id: link
         frames: !stage.asleep && stage.visible
         onFrame: f => {
-            stage.beat = f.q ? -1 : f.b / 1000;
+            const b = f.q ? -1 : f.b / 1000;
+            if (b >= 0 && stage.beat >= 0 && b < stage.beat - 0.5) stage.onBeat(f);      // the beat came round again
+            stage.beat = b;
+            stage.kiai = !!f.k;
             if (f.q) return;
             if (f.m) bars.feed(f.m);
             if (f.p / 100 > stage.pulse + 0.35) {
@@ -48,6 +55,19 @@ Item {
             else if (m.t === "look") stage.dressed();
             else if (m.t === "art") songs.got(m);
         }
+    }
+    // osu!'s main menu on every beat: the circle gives a little, the screen's edges flash once a bar (every beat in kiai,
+    // left and right in turn), and in kiai the circle lights up and throws triangles
+    function onBeat(f) {
+        if (!playing) return;
+        const meter = f.a || 4, n = f.n !== undefined ? f.n : (beatNo + 1) % meter;
+        const length = f.l || (f.s > 0 ? 60000 / f.s : 500), amp = Math.max(0.7, Math.min(1, f.e / 50));
+        beatNo = n;
+        logo.thump(amp, length);
+        if (mode === "songs") return;
+        if (kiai ? n % 2 === 0 : n === 0) edges.flash(0, amp, length);
+        if (kiai ? n % 2 === 1 : n === 0) edges.flash(1, amp, length);
+        if (kiai && (mode === "home" || mode === "menu")) { logo.shine(amp, length); sparks.burst(2 + Math.round(amp * 3), 0.35 + amp * 0.3); }
     }
     function dressed() {
         if (toast.waiting) { flash.restart(); ripple.restart(); link.sound("welcome"); }
@@ -107,7 +127,7 @@ Item {
         onTriggered: {
             const dt = Math.min(frameTime, 0.05), awake = stage.playing || Date.now() - stage.movedAt < 12000;
             speed += ((awake ? 1 : 0) - speed) * Math.min(1, dt * 1.5);
-            stage.time += dt * speed * (1 + stage.pulse * 1.6);
+            stage.time += dt * speed * (1 + stage.pulse * 1.6) * (1 + stage.kiaiAmount * 0.8);
             stage.pulse *= Math.exp(-dt * 6);
             const f = 1 - Math.exp(-dt * 7);
             if (Math.abs(stage.lean.x - stage.leanTo.x) + Math.abs(stage.lean.y - stage.leanTo.y) > 0.0005)
@@ -149,20 +169,36 @@ Item {
         opacity: ({ home: beatmap.ready && !stage.ownWallpaper ? 0.3 : photo.ready || stage.ownWallpaper ? 0.12 : 0, menu: 0.3, songs: 0.62, leave: 0.72, settings: 0.3 })[stage.mode]
         Behavior on opacity { NumberAnimation { duration: 400 } }
     }
-    Repeater {      // the edges light up with the music
-        model: 2
-        Rectangle {
+    Item {      // the edges light up with the music: on the beat when we know it, else with every punch
+        id: edges
+        anchors.fill: parent
+        function flash(side, amp, length) { const e = side ? right : left; e.peak = (stage.kiai ? 0.75 : 0.45) * amp; e.fade = length; e.go.restart(); }
+        readonly property real loose: stage.playing && stage.beat < 0 && stage.mode !== "songs" ? Math.min(0.5, stage.pulse * stage.pulse * 0.5) : 0
+        Edge { id: left; index: 0 }
+        Edge { id: right; index: 1 }
+    }
+    component Edge: Rectangle {
+            id: edge
             required property int index
+            property real glow: 0
+            property real peak: 0
+            property real fade: 500
+            readonly property alias go: going
+            SequentialAnimation {
+                id: going
+                NumberAnimation { target: edge; property: "glow"; to: edge.peak; duration: 65; easing.type: Easing.OutQuad }
+                NumberAnimation { target: edge; property: "glow"; to: 0; duration: edge.fade; easing.type: Easing.InQuad }
+            }
             x: index ? parent.width - width : 0
             width: 320 * stage.u; height: parent.height
-            opacity: stage.playing && stage.mode !== "songs" ? Math.min(0.5, stage.pulse * stage.pulse * 0.5) : 0
+            opacity: Math.max(glow, edges.loose)
+            visible: opacity > 0.003
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: index ? 1 : 0; color: look.combo(index) }
                 GradientStop { position: index ? 0 : 1; color: "transparent" }
             }
         }
-    }
 
     // ------------------------------------------------------------------ empty space
     MouseArea {
@@ -347,8 +383,17 @@ Item {
     }
     Circle {
         id: logo
+        property real give: 1               // the beat, as osu!'s logo takes it: in quickly, back out over two beats
+        function thump(amp, length) { giveIn.to = 1 - 0.022 * amp; giveOut.duration = length * 2; giving.restart(); }
+        function shine(amp, length) { if (flash < 0.3) { shining.from = 0.3 * amp; shining.duration = length; shining.restart(); } }
+        SequentialAnimation {
+            id: giving
+            NumberAnimation { id: giveIn; target: logo; property: "give"; duration: 60; easing.type: Easing.OutQuad }
+            NumberAnimation { id: giveOut; target: logo; property: "give"; to: 1; easing.type: Easing.OutQuint }
+        }
+        NumberAnimation { id: shining; target: logo; property: "flash"; to: 0; easing.type: Easing.OutQuad }
         readonly property real menuX: stage.usable.x + stage.usable.width * 0.5 - 400 * stage.u
-        readonly property real beating: 1 - 0.035 * stage.pulse
+        readonly property real beating: (1 - 0.035 * stage.pulse) * give
         readonly property bool aside: stage.mode === "songs" || stage.mode === "leave"
         property real cx: aside ? stage.usable.x + stage.usable.width - 130 * stage.u : stage.mode === "home" ? stage.middle.x : stage.mode === "settings" ? stage.middle.x + 250 * stage.u : menuX
         property real cy: aside ? stage.usable.y + stage.usable.height - 130 * stage.u : stage.middle.y
@@ -416,6 +461,14 @@ Item {
             NumberAnimation { target: drag; property: "dx"; to: 0; duration: 900; easing.type: Easing.OutElastic }
             NumberAnimation { target: drag; property: "dy"; to: 0; duration: 900; easing.type: Easing.OutElastic }
         }
+    }
+
+    // ------------------------------------------------------------------ the player card, top left
+    Card {
+        x: stage.usable.x + 34 * stage.u; y: stage.usable.y + 34 * stage.u
+        look: look; link: link; u: stage.u
+        shown: stage.mode === "home" || stage.mode === "menu"
+        onOpen: { stage.forceActiveFocus(); stage.run("users"); }
     }
 
     // ------------------------------------------------------------------ now playing, top right
@@ -632,9 +685,20 @@ Item {
             if (r.len) facts.push(["length", Math.floor(r.len / 60) + ":" + String(r.len % 60).padStart(2, "0")]);
             if (r.src !== "Music") facts.push([away ? "plays in" : "from", r.src]);
             if (away && r.when) facts.push(["played", ago(r.when)]);
-            if (on && clock.bpm > 0) facts.push(["tempo", Math.round(clock.bpm) + " BPM"]);
+            const pic = away ? null : arts[r.i], map = pic && pic.map;
+            if (map && map.by) facts.push(["mapped by", map.by]);
+            if (map && map.bpm.length) facts.push(["tempo", (map.bpm[0] === map.bpm[1] ? map.bpm[0] : map.bpm[0] + "–" + map.bpm[1]) + " BPM"]);
+            else if (on && clock.bpm > 0) facts.push(["tempo", Math.round(clock.bpm) + " BPM"]);
             if (on && np.key) facts.push(["key", np.key]);
-            const pic = away ? null : arts[r.i];
+            if (map && map.maps.length) {           // the hardest difficulty's numbers, as bars like osu!'s
+                const top = map.maps[map.maps.length - 1], mode = top[1], stat = (name, v) => [name, String(Math.round(v * 10) / 10), v / 10];
+                facts.push(["difficulty", top[0] + (map.maps.length > 1 ? ", hardest of " + map.maps.length : "")]);
+                if (mode) facts.push(["mode", ["osu!", "osu!taiko", "osu!catch", "osu!mania"][mode] || "osu!"]);
+                if (mode === 3) facts.push(["keys", String(top[2]), top[2] / 10]);
+                else if (mode !== 1) facts.push(stat("circle size", top[2]));
+                facts.push(stat("HP drain", top[3]), stat("accuracy", top[4]));
+                if (mode === 0 || mode === 2) facts.push(stat("approach rate", top[5]));
+            }
             if (!away && r.i !== undefined && !asked[r.i]) { asked[r.i] = true; link.send({ c: "art", i: r.i }); }    // the rows on screen ask for theirs
             return { title: r.t, sub: r.a, on: on, icon: away ? r.icon : "", thumb: away ? r.art || "" : pic ? pic.art : "", tag: on ? (stage.playing ? "now playing" : "paused") : "",
                      art: on && np.art ? np.art : away ? r.art || "" : pic ? pic.art : "", wide: on && np.art ? !!np.wide : !!pic && pic.wide, facts: facts };

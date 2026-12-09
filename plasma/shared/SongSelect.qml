@@ -136,10 +136,31 @@ Item {
             Repeater {
                 model: facts.rows
                 Row {
+                    id: fact
                     required property var modelData
+                    required property int index
+                    readonly property bool bar: modelData.length > 2      // [name, value, 0..1]: a bar, like osu!'s difficulty stats
                     height: 42 * page.u
-                    Text { width: 170 * page.u; anchors.verticalCenter: parent.verticalCenter; text: modelData[0]; font { family: page.look.font; weight: 600; pixelSize: 23 * page.u } color: page.look.c.dim }
-                    Text { width: 420 * page.u; anchors.verticalCenter: parent.verticalCenter; text: modelData[1]; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: page.look.font; weight: 700; pixelSize: 23 * page.u } color: "white" }
+                    spacing: 0
+                    Text { width: 200 * page.u; anchors.verticalCenter: parent.verticalCenter; text: fact.modelData[0]; textFormat: Text.PlainText; font { family: page.look.font; weight: 600; pixelSize: 23 * page.u } color: page.look.c.dim }
+                    Item {
+                        visible: fact.bar
+                        width: 300 * page.u; height: parent.height
+                        Rectangle { id: track; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 24 * page.u; height: 8 * page.u; radius: height / 2; color: "#2effffff" }
+                        Rectangle {
+                            id: fill
+                            property real to: fact.bar ? Math.max(0, Math.min(1, fact.modelData[2])) : 0
+                            property real at: 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(height, track.width * at); height: track.height; radius: height / 2
+                            color: page.look.combo(fact.index)
+                            // filled from the left each time another song's numbers come in
+                            onToChanged: { at = 0; grow.restart(); }
+                            Component.onCompleted: grow.restart()
+                            NumberAnimation on at { id: grow; running: false; to: fill.to; duration: 700; easing.type: Easing.OutExpo }
+                        }
+                    }
+                    Text { width: (fact.bar ? 120 : 420) * page.u; anchors.verticalCenter: parent.verticalCenter; text: fact.modelData[1]; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: page.look.font; weight: 700; pixelSize: 23 * page.u } color: "white" }
                 }
             }
         }

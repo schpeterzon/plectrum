@@ -117,7 +117,8 @@ class Jukebox:
     def queue(self):
         return self.lib.tracks or ([self.house] if self.house else [])
 
-    def play(self, track):
+    def play(self, track, start=0):
+        """start: seconds into the song (an osu! beatmap's preview point)"""
         with self.lock:
             if not self.available or not track:
                 return False
@@ -125,6 +126,7 @@ class Jukebox:
                 if not self.mpv or self.mpv.proc.poll() is not None:
                     self.mpv = Mpv(self.sockpath, self.volume, self._event)
                 self.mpv.cmd("set_property", "speed", 1.0)
+                self.mpv.cmd("set", "start", f"{start:.3f}" if start > 0 else "none")
                 self.mpv.cmd("loadfile", track["path"])
                 self.mpv.cmd("set_property", "pause", False)
             except OSError:

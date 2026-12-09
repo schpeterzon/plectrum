@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 
 import gi
 
@@ -28,7 +29,9 @@ from gi.repository import Gio, GLib  # noqa: E402
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "plectrum")
 RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "plectrum")
-OSD_NOTE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "plectrum", "volume-osd")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "plectrum")
+OSD_NOTE = os.path.join(STATE, "volume-osd")
+STATS = os.path.join(STATE, "stats.json")
 TAPS = "/run/plectrum-taps/sock"
 BUS = "org.plectrum.Band"
 XML = f"""<node><interface name="{BUS}">
@@ -110,6 +113,11 @@ class Band:
         self.wide = (None, False)        # (path, is_beatmap)
         self.osd_lock, self.osd_timer = threading.Lock(), None
         self.art_wants = queue.LifoQueue()
+        self.charts = {}                # path -> what its osu! beatmaps say (library.chart), or None
+        self.chart = None               # that, for the song our player is playing
+        self.offset = None              # the song's position is monotonic() + offset while it plays
+        self.stats = self.read_stats()
+        self.since = self.session_start()
 
         house = os.path.join(HOME, "music", "Open Tuning.opus")
         self.house = {"path": house, "title": "Open Tuning", "artist": "Plectrum",
@@ -162,7 +170,7 @@ class Band:
         self.unhush_osd()           # left hushed by a Plectrum that stopped in between
         for t in (self.mixer, self.ears, self.wire):
             t.start()
-        for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps, self.art_worker):
+        for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps, self.art_worker, self.follow_chart, self.count_time):
             threading.Thread(target=fn, daemon=True, name=fn.__name__).start()
         self.lib.scan()
         self.greet()
@@ -299,9 +307,60 @@ class Band:
         if f is None:
             self.wire.cast({"t": "f", "q": 1}, frames=True)
             return
-        self.wire.cast({"t": "f", "m": None if f["m"] is None else (f["m"] * 255).astype(int).tolist(), "p": int(f["p"] * 100),
-                        "e": min(100, int(f["e"] * 100)), "b": -1 if f["b"] is None else int(f["b"] * 1000),
-                        "s": round(self.ears.an.clock.bpm, 1)}, frames=True)
+        out = {"t": "f", "m": None if f["m"] is None else (f["m"] * 255).astype(int).tolist(), "p": int(f["p"] * 100),
+               "e": min(100, int(f["e"] * 100)), "b": -1 if f["b"] is None else int(f["b"] * 1000), "s": round(self.ears.an.clock.bpm, 1)}
+        chart, offset = self.chart, self.offset
+        if chart and offset is not None and chart["timing"]:
+            out.update(self.beat_at((time.monotonic() + offset + 0.03) * 1000, chart))     # 30 ms early, as ears does: drawing takes time
+        self.wire.cast(out, frames=True)
+
+    @staticmethod
+    def beat_at(ms, chart):
+        """Where an osu! song is in its beat at `ms`: phase (b, in thousandths), beat in the bar (n of a), tempo and kiai (k)."""
+        from bisect import bisect_right
+        timing = chart["timing"]
+        at = max(0, bisect_right(timing, [ms, float("inf")]) - 1)
+        start, length, meter = timing[at]
+        beats = (ms - start) / length
+        k = bisect_right(chart["kiai"], [ms, True]) - 1
+        return {"b": int(beats % 1 * 1000), "n": int(beats // 1) % meter, "a": meter, "s": round(60000 / length, 1),
+                "k": 1 if k >= 0 and chart["kiai"][k][1] else 0, "l": round(length)}
+
+    def chart_of(self, path):
+        from library import chart
+        if path not in self.charts:
+            if len(self.charts) > 300:
+                self.charts.clear()
+            try:
+                self.charts[path] = chart(path)
+            except Exception:       # a broken .osu file is no reason to stop
+                self.charts[path] = None
+        return self.charts[path]
+
+    def follow_chart(self):
+        """While our player plays an osu! song, keep a clock of where it is, so the desktop beats exactly on the map's beat."""
+        while True:
+            try:
+                time.sleep(self.chart_step())
+            except Exception:       # whatever goes wrong, the beat falls back to listening
+                traceback.print_exc()
+                self.chart = self.offset = None
+                time.sleep(5)
+
+    def chart_step(self):
+        track = self.juke.track if self.juke.status == "Playing" else None
+        chart = self.chart_of(track["path"]) if track and "key" not in track else None
+        if not (chart and chart["timing"]):
+            self.chart = self.offset = None
+            return 1
+        pos, now = self.juke.position(), time.monotonic()
+        if pos:
+            off = pos - now
+            # mpv's answer wobbles by a few ms: smooth it, but follow a seek or a new song at once
+            self.offset = off if self.chart is not chart or self.offset is None or abs(off - self.offset) > 0.08 \
+                else self.offset + (off - self.offset) * 0.25
+            self.chart = chart
+        return 0.4
 
     def on_key(self, key):
         ours = self.juke.track if (self.np or {}).get("ours") else None
@@ -446,6 +505,9 @@ class Band:
             if np and (np["title"], np["artist"]) != (old.get("title"), old.get("artist")):
                 self.ears.track_changed()
                 self.key = None
+                if np["playing"] and np["title"]:
+                    self.stats["plays"] = self.stats.get("plays", 0) + 1
+                    self.save_stats()
             if np and np["playing"] and not np["ours"] and self.others and (np["name"], np["title"], np["artist"]) != self.last_heard:
                 self.last_heard = (np["name"], np["title"], np["artist"])
                 self.heard.add(np, self.players.app(np["name"]))
@@ -472,6 +534,51 @@ class Band:
         if self.juke.status == "Playing":
             threading.Thread(target=self.juke.step_aside, daemon=True, name="step-aside").start()
 
+    # ------------------------------------------------------------ the player card on the desktop
+    @staticmethod
+    def read_stats():
+        try:
+            with open(STATS) as f:
+                s = json.load(f)
+            return s if isinstance(s, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save_stats(self):
+        os.makedirs(STATE, exist_ok=True)
+        with open(STATS + ".tmp", "w") as f:
+            json.dump(self.stats, f)
+        os.replace(STATS + ".tmp", STATS)
+        self.wire.cast(self.stats_message())
+
+    def stats_message(self):
+        return {"t": "stats", "minutes": int(self.stats.get("minutes", 0)), "plays": int(self.stats.get("plays", 0)),
+                "songs": len(self.lib.tracks), "since": self.since}
+
+    @staticmethod
+    def session_start():
+        """When this login began, in seconds since 1970: when KDE's session manager (or KWin) started. Else when we did."""
+        try:
+            with open("/proc/uptime") as f:
+                up = float(f.read().split()[0])
+            for name in ("ksmserver", "kwin_wayland", "kwin_x11", "plasmashell"):
+                pids = subprocess.run(["pgrep", "-o", "-u", str(os.getuid()), "-x", name], capture_output=True, text=True, timeout=3).stdout.split()
+                if pids:
+                    with open(f"/proc/{pids[0]}/stat") as f:
+                        ticks = int(f.read().rsplit(")", 1)[1].split()[19])      # field 22: start, in ticks after boot
+                    return int(time.time() - (up - ticks / os.sysconf("SC_CLK_TCK")))
+        except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+            pass
+        return int(time.time())
+
+    def count_time(self):
+        """Minutes spent at this desktop (not on the lock screen), for the level on the player card."""
+        while True:
+            time.sleep(60)
+            if not self.locked:
+                self.stats["minutes"] = self.stats.get("minutes", 0) + 1
+                self.save_stats()
+
     def send_library(self, client=None):
         ours = self.juke.queue()[:5000]
         away = (self.heard.items + self.spotify.items) if self.others else []
@@ -479,7 +586,7 @@ class Band:
         msg = {"t": "lib", "mpv": self.juke.available, "shuffle": self.juke.shuffle,
                "tracks": [[t["title"], t["artist"], t["len"], t.get("src") or "Music"] for t in ours],
                "away": [[a["title"], a["artist"], a["app"], a["art"], a["icon"], a["when"]] for a in away]}
-        client.send(msg) if client else self.wire.cast(msg)
+        client.send(msg) if client else (self.wire.cast(msg), self.wire.cast(self.stats_message()))
 
     def art_worker(self):
         """Pictures for the song list, one at a time and the newest wish first, so the rows on screen come before those scrolled past."""
@@ -490,9 +597,14 @@ class Band:
             try:
                 bg = beatmap_bg(os.path.dirname(track["path"]))
                 art = bg or art_for(track["path"])
+                ch = self.chart_of(track["path"]) if bg else None
             except Exception:       # one odd file must not end the pictures for good
-                bg = art = None
-            client.send({"t": "art", "i": i, "art": "file://" + quote(art) if art else "", "wide": bool(bg)})
+                bg = art = ch = None
+            msg = {"t": "art", "i": i, "art": "file://" + quote(art) if art else "", "wide": bool(bg)}
+            if ch:
+                msg["map"] = {"by": ch["by"], "bpm": ch["bpm"], "source": ch["source"],
+                              "maps": [[m["v"], m["mode"], m["cs"], m["hp"], m["od"], m["ar"], m["n"]] for m in ch["maps"][:16]]}
+            client.send(msg)
 
     def set_volume(self, which, v):
         with self.vol_lock:          # in the order they were asked for
@@ -551,6 +663,7 @@ class Band:
             client.send({"t": "np", "np": self.np})
             client.send({"t": "look", "look": self.look})
             client.send(self.config_message())
+            client.send(self.stats_message())
             if self.master:
                 client.send(self.master)
         elif c == "player":
@@ -571,7 +684,7 @@ class Band:
             i, ours = int(m.get("i", -1)), self.listed[0]
             track = ours[i] if 0 <= i < len(ours) else self.house
             self.players.control("pause") if not (self.np or {}).get("ours", True) else None
-            threading.Thread(target=self.juke.play, args=(track,), daemon=True).start()
+            threading.Thread(target=self.play_from_list, args=(track,), daemon=True).start()
         elif c == "run":
             threading.Thread(target=self.launch, args=(str(m.get("what")),), daemon=True).start()
         elif c == "shuffle":
@@ -590,6 +703,12 @@ class Band:
             threading.Thread(target=self.juke.wind_down, daemon=True).start()
             self.sound("goodbye")
 
+    def play_from_list(self, track):
+        """As in osu!'s song select, a song from a beatmap starts where its mapper set the preview."""
+        chart = self.chart_of(track["path"]) if track and "key" not in track else None
+        self.offset = None
+        self.juke.play(track, start=chart["preview"] / 1000 if chart and chart["preview"] > 0 else 0)
+
     def launch(self, what):
         """Main-menu entries. kstart puts the app in its own systemd scope, not in ours."""
         try:
@@ -597,6 +716,9 @@ class Band:
                 Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(
                     "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "activateLauncherMenu",
                     None, None, 0, 3000, None)
+                return
+            if what == "users":         # the player card: your picture and name live here
+                subprocess.Popen(["kstart", "--", "systemsettings", "kcm_users"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return
             app = {"files": lambda: Gio.AppInfo.get_default_for_type("inode/directory", False),
                    "web": lambda: Gio.AppInfo.get_default_for_uri_scheme("https")

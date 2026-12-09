@@ -93,6 +93,89 @@ def beatmap_bg(folder):
     return None
 
 
+MODES = ("osu!", "osu!taiko", "osu!catch", "osu!mania")
+
+
+def _osu_sections(fp):
+    """{section: [lines]} of an .osu file, comments and blank lines left out."""
+    out, here = {}, None
+    for line in fp:
+        line = line.strip()
+        if not line or line.startswith("//"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            here = out.setdefault(line[1:-1], [])
+        elif here is not None:
+            here.append(line)
+    return out
+
+
+def _pairs(lines):
+    return {k.strip(): v.strip() for k, _, v in (ln.partition(":") for ln in lines)}
+
+
+def chart(path):
+    """What osu!'s beatmaps say about this song: who mapped it, its difficulties, where the preview starts and its timing:
+    the beat (uninherited points: time, ms per beat, beats per bar) and the kiai sections, all in ms. None if it is no beatmap."""
+    folder, audio = os.path.dirname(path), os.path.basename(path).lower()
+    try:
+        files = sorted(n for n in os.listdir(folder) if n.lower().endswith(".osu"))[:24]
+    except OSError:
+        return None
+    maps, timing, kiai, preview = [], None, None, -1
+    for n in files:
+        try:
+            with open(os.path.join(folder, n), encoding="utf-8-sig", errors="replace") as f:
+                s = _osu_sections(f)
+        except OSError:
+            continue
+        gen, meta, diff = _pairs(s.get("General", [])), _pairs(s.get("Metadata", [])), _pairs(s.get("Difficulty", []))
+        if gen.get("AudioFilename", "").lower() != audio:
+            continue
+
+        def num(d, k, default=0.0):
+            try:
+                return float(d.get(k, default))
+            except ValueError:
+                return default
+        objects = s.get("HitObjects", [])
+        try:
+            end = int(float(objects[-1].split(",")[2])) if objects else 0
+        except (IndexError, ValueError):
+            end = 0
+        od = num(diff, "OverallDifficulty", 5)
+        maps.append({"v": meta.get("Version", "") or os.path.splitext(n)[0], "by": meta.get("Creator", ""), "mode": int(num(gen, "Mode")),
+                     "cs": num(diff, "CircleSize", 5), "hp": num(diff, "HPDrainRate", 5), "od": od, "ar": num(diff, "ApproachRate", od),
+                     "n": len(objects), "end": end, "source": meta.get("Source", "")})
+        if preview < 0:
+            preview = int(num(gen, "PreviewTime", -1))
+        if timing is None:          # every difficulty of a set shares the music's timing; the first one says it
+            beats, kiai_at = [], []
+            for ln in s.get("TimingPoints", []):
+                p = ln.split(",")
+                try:
+                    t, length = float(p[0]), float(p[1])
+                    meter = int(p[2]) if len(p) > 2 and p[2].strip() else 4
+                    own = p[6].strip() == "1" if len(p) > 6 and p[6].strip() else length > 0
+                    fx = int(p[7]) if len(p) > 7 and p[7].strip() else 0
+                except ValueError:
+                    continue
+                if own and 1 < length < 60000:
+                    beats.append([round(t), length, max(1, meter)])
+                on = bool(fx & 1)
+                if not kiai_at or kiai_at[-1][1] != on:
+                    kiai_at.append([round(t), on])
+            if beats:
+                timing, kiai = sorted(beats), kiai_at
+    if not maps:
+        return None
+    maps.sort(key=lambda m: (m["n"] * (1 + m["od"] / 10), m["v"]))      # roughly easiest first, as osu! lists them
+    bpms = sorted(60000 / b[1] for b in timing or [])
+    by = max(set(m["by"] for m in maps), key=[m["by"] for m in maps].count)
+    return {"maps": maps, "by": by, "preview": preview, "timing": timing or [], "kiai": kiai or [],
+            "bpm": [round(bpms[0]), round(bpms[-1])] if bpms else [], "source": next((m["source"] for m in maps if m["source"]), "")}
+
+
 def art_for(path):
     """Path of an image for this track, or None. An osu! beatmap's own background comes first."""
     bg = beatmap_bg(os.path.dirname(path))
