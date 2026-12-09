@@ -9,14 +9,20 @@ A KDE Plasma desktop that looks and feels like osu!'s main menu. The clock sits 
 Works on **CachyOS/Arch**, **Fedora** (also the image-based ones: Bazzite, Kinoite, Aurora) and **Debian 13**, with KDE Plasma 6.3 or newer.
 
 ```sh
+curl -fsSL https://osu.kismagyarorszag.com/install.sh | sh
+```
+
+Options go after `sh -s --`, for example `curl -fsSL https://osu.kismagyarorszag.com/install.sh | sh -s -- --terminal --skin ~/Downloads/MySkin.osk`. The [one-line script](site/install.sh) only downloads the newest Plectrum from GitHub and runs its `install.sh`. You can also do that yourself:
+
+```sh
 git clone https://github.com/schpeterzon/plectrum
 cd plectrum
-./install.sh                       # or start with a skin: --skin ~/Downloads/MySkin.osk
+./install.sh
 ```
 
 Then log out and back in once. The script asks for `sudo` to install a few packages (mpv, Pillow and some libraries). On Bazzite, Kinoite and Aurora it adds only what the image lacks, with `rpm-ostree`; if they can only arrive with the next boot, it says so: restart and run it again.
 
-To update later, run `git pull` and `./install.sh` again.
+To update, run the same line again (or `git pull` and `./install.sh` in your clone).
 
 | Option | |
 |---|---|

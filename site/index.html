@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plectrum</title>
+<meta name="description" content="A KDE Plasma desktop that looks, sounds and feels like osu!, and wears real osu! skins.">
+<style>
+  :root { --bg: #1b1622; --card: #25202d; --text: #fff; --dim: #b4aace; --pink: #ff66ab; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+         background: radial-gradient(circle at 50% 30%, #3a2650, var(--bg) 70%); color: var(--text);
+         font: 16px/1.5 system-ui, sans-serif; }
+  main { width: min(720px, 100%); }
+  h1 { font-size: 56px; margin: 0; letter-spacing: -1px; }
+  h1 span { color: var(--pink); }
+  p { color: var(--dim); margin: 8px 0 24px; }
+  .cmd { display: flex; gap: 8px; align-items: stretch; background: var(--card); border-radius: 14px; padding: 8px; }
+  code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 12px; font: 15px/1.4 ui-monospace, monospace; }
+  button { border: 0; border-radius: 10px; padding: 0 18px; background: var(--pink); color: #2a0f1d; font-weight: 700; cursor: pointer; }
+  img { width: 100%; border-radius: 14px; margin-top: 28px; display: block; }
+  a { color: var(--pink); }
+  small { display: block; color: var(--dim); margin-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Plectrum<span>!</span></h1>
+  <p>A KDE Plasma desktop that looks, sounds and feels like osu!, and wears real osu! skins. For CachyOS/Arch, Fedora (also Bazzite, Kinoite, Aurora) and Debian 13.</p>
+  <div class="cmd">
+    <code id="cmd">curl -fsSL https://osu.kismagyarorszag.com/install.sh | sh</code>
+    <button id="copy" type="button">copy</button>
+  </div>
+  <small>Run it as yourself in a terminal, then log out and back in. Run it again to update. Read <a href="install.sh">the script</a> or the code on <a href="https://github.com/schpeterzon/plectrum">GitHub</a>.</small>
+  <img src="https://raw.githubusercontent.com/schpeterzon/plectrum/main/docs/home.jpg" alt="The Plectrum desktop">
+</main>
+<script>
+  document.getElementById("copy").onclick = async (e) => {
+    try { await navigator.clipboard.writeText(document.getElementById("cmd").textContent); e.target.textContent = "copied"; }
+    catch { e.target.textContent = "select it"; }
+    setTimeout(() => e.target.textContent = "copy", 1500);
+  };
+</script>
+</body>
+</html>
