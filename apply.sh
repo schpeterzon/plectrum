@@ -103,6 +103,7 @@ setk plasma_workspace.notifyrc "[Event/exitkde]" Action ""
 setk kwinrc "[Plugins]" plectrum_strikeEnabled true
 setk kwinrc "[Plugins]" plectrum_eventsEnabled true
 for e in scale glide fade; do setk kwinrc "[Plugins]" ${e}Enabled false; done
+kwin_call /Scripting org.kde.kwin.Scripting unloadScript s plectrum_events     # an update brings a new one: load it again
 refresh
 for e in scale glide fade; do kwin_call /Effects org.kde.kwin.Effects unloadEffect s $e; done
 kwin_call /Effects org.kde.kwin.Effects loadEffect s plectrum_strike
@@ -163,11 +164,18 @@ fi
 shell_stop
 for o in $order; do case $o in [0-9]*=[0-9]*) write "$LAYOUT" "[Containments][${o%%=*}][General]" AppletOrder "${o#*=}" ;; esac; done
 rm -rf "$HOME_P/wallpapers" "$HOME_P/finish" "$DATA"/aurorae/themes/plectrum-{sunburst,surf,midnight,bubblegum} "$DATA"/{color-schemes,konsole}/Plectrum{Sunburst,Surf,Midnight,Bubblegum}.*
-# wallpapers get no mouse events, so the stage is a desktop containment: swap it in for the folder view
-if [ -n "$reset" ]; then
+# wallpapers get no mouse events, so the stage is a desktop containment: swap it in for the folder view, on every
+# screen (the other screens show songs, a leaderboard or the visualiser). Once more for those who had it before that.
+if [ -n "$reset" ] || [ ! -f "$HOME_P/stage-everywhere" ]; then
     awk '/^\[/{c = ($0 ~ /^\[Containments\]\[[0-9]+\]$/)} c && /^plugin=(org\.kde\.plasma\.folder|org\.kde\.desktopcontainment)$/{print "plugin=org.plectrum.stage"; next} {print}' "$CONF/$LAYOUT" >"$CONF/$LAYOUT.new" \
         && mv "$CONF/$LAYOUT.new" "$CONF/$LAYOUT"
+    : >"$HOME_P/stage-everywhere"
 fi
+# screens plugged in later get it too: Plasma takes the desktop for a new screen from the global theme. Only the
+# name is set, nothing of the theme is applied (uninstall puts the old name back)
+setk kdeglobals "[KDE]" LookAndFeelPackage org.plectrum.desktop
+# the other screens get a slim panel of their own, unless the panels are yours (--keep-panel)
+if [ -n "$keep" ]; then : >"$HOME_P/keep-panel"; else rm -f "$HOME_P/keep-panel"; fi
 systemctl --user daemon-reload
 systemctl --user enable plectrum-band.service >/dev/null 2>&1
 systemctl --user restart plectrum-band.service

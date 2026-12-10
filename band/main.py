@@ -35,6 +35,7 @@ RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getu
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "plectrum")
 OSD_NOTE = os.path.join(STATE, "volume-osd")
 STATS = os.path.join(STATE, "stats.json")
+SCREENS = os.path.join(STATE, "screens.json")     # the screens that got a slim panel, so one you removed stays removed
 TAPS = "/run/plectrum-taps/sock"
 BUS = "org.plectrum.Band"
 XML = f"""<node><interface name="{BUS}">
@@ -46,6 +47,8 @@ XML = f"""<node><interface name="{BUS}">
 <method name="Status"><arg type="s" direction="out"/></method>
 <method name="Next"><arg type="s" direction="in"/><arg type="b" direction="in"/><arg type="s" direction="out"/></method>
 <method name="Send"><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
+<method name="Focus"><arg type="s" direction="in"/></method>
+<method name="Pointer"><arg type="s" direction="in"/></method>
 </interface></node>"""
 DEFAULTS = {
     "volume": "55",             # desktop sounds, 0-100
@@ -145,6 +148,10 @@ class Band:
         self.ears = Ears(self.on_frame, self.on_key, lambda: self.mixer.busy,
                          lambda: not self.watching or "Corked: no" in pactl("list", "sink-inputs"))
         self.wire = Wire(self.on_message, self.on_clients)
+        from board import Board
+        self.board = Board(os.path.join(STATE, "apps.json"), lambda: self.wire.cast(self.board.message()))
+        self.pointer = ""               # the screen the pointer is on, as KWin names it
+        self.panel_lock = threading.Lock()
 
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         bus.register_object("/org/plectrum/Band", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], self.on_call)
@@ -173,7 +180,7 @@ class Band:
         self.unhush_osd()           # left hushed by a Plectrum that stopped in between
         for t in (self.mixer, self.ears, self.wire):
             t.start()
-        for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps, self.art_worker, self.follow_chart, self.count_time):
+        for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps, self.art_worker, self.follow_chart, self.count_time, self.board.run):
             threading.Thread(target=fn, daemon=True, name=fn.__name__).start()
         self.lib.scan()
         self.greet()
@@ -305,6 +312,7 @@ class Band:
 
     def on_lock(self, locked):
         self.locked, self.streak = locked, 0
+        self.board.pause(locked)
         self.on_clients()
 
     def on_frame(self, f):
@@ -521,9 +529,13 @@ class Band:
                 np["wide"] = np["ours"] and self.is_beatmap(self.juke.track)
                 if changed and np["playing"]:   # not every poll: the player may be a phone
                     self.ears.wake()
+            ours = (np or {}).get("ours"), (np or {}).get("title")
             self.np = np
             if changed or np:
                 self.wire.cast({"t": "np", "np": np})
+            if changed and ours != getattr(self, "np_was", None):
+                self.np_was = ours
+                self.wire.cast(self.next_message())
 
     def is_beatmap(self, track):
         """Is this a song from an osu! beatmap with a background? That picture fills the screen, a cover would not."""
@@ -590,7 +602,41 @@ class Band:
         msg = {"t": "lib", "mpv": self.juke.available, "shuffle": self.juke.shuffle,
                "tracks": [[t["title"], t["artist"], t["len"], t.get("src") or "Music"] for t in ours],
                "away": [[a["title"], a["artist"], a["app"], a["art"], a["icon"], a["when"]] for a in away]}
-        client.send(msg) if client else (self.wire.cast(msg), self.wire.cast(self.stats_message()))
+        client.send(msg) if client else (self.wire.cast(msg), self.wire.cast(self.stats_message()), self.wire.cast(self.next_message()))
+
+    def next_message(self):
+        """Up next in Plectrum's own player, for the song select on a second screen."""
+        return {"t": "next", "list": [[t["title"], t["artist"], t["len"], t.get("src") or "Music"] for t in self.juke.upcoming()]}
+
+    def side_panel(self, screen, name):
+        """A slim panel (that screen's windows and the clock) on a screen other than the main one, once per screen:
+        a panel you remove stays removed. --keep-panel leaves panels alone altogether."""
+        if screen < 1 or os.path.exists(os.path.join(HOME, "keep-panel")):
+            return
+        name = name or str(screen)
+        with self.panel_lock:
+            try:
+                with open(SCREENS) as f:
+                    made = json.load(f)
+                made = made if isinstance(made, list) else []
+            except (OSError, ValueError):
+                made = []
+            if name in made:
+                return
+            js = ("var s = %d; if (!panels().some(function (p) { return p.screen == s; })) {"
+                  " var p = new Panel; p.screen = s; p.location = 'top'; p.height = 2 * Math.floor(gridUnit * 1.8 / 2); p.floating = false;"
+                  " var t = p.addWidget('org.kde.plasma.icontasks'); t.currentConfigGroup = ['General'];"
+                  " t.writeConfig('showOnlyCurrentScreen', true); t.writeConfig('launchers', []);"
+                  " p.addWidget('org.kde.plasma.panelspacer'); p.addWidget('org.plectrum.clock'); }" % screen)
+            try:
+                Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript",
+                                                                GLib.Variant("(s)", (js,)), None, 0, 10000, None)
+            except GLib.Error as e:
+                print(f"Could not add a panel to screen {screen}: {e.message}", file=sys.stderr)
+                return
+            os.makedirs(STATE, exist_ok=True)
+            with open(SCREENS, "w") as f:
+                json.dump(made + [name], f)
 
     def art_worker(self):
         """Pictures for the song list, one at a time and the newest wish first, so the rows on screen come before those scrolled past."""
@@ -668,6 +714,9 @@ class Band:
             client.send({"t": "look", "look": self.look})
             client.send(self.config_message())
             client.send(self.stats_message())
+            client.send(self.next_message())
+            if self.pointer:
+                client.send({"t": "pointer", "screen": self.pointer})
             if self.master:
                 client.send(self.master)
         elif c == "player":
@@ -693,6 +742,8 @@ class Band:
             threading.Thread(target=self.launch, args=(str(m.get("what")),), daemon=True).start()
         elif c == "shuffle":
             self.juke.shuffle = bool(m.get("on"))
+            self.juke.lined = []
+            self.wire.cast(self.next_message())
         elif c == "mute":
             self.set_mute(bool(m.get("on")))
         elif c == "vol":            # the volume meters on the desktop
@@ -703,6 +754,21 @@ class Band:
             i, ours = int(m.get("i", -1)), self.listed[0]
             if 0 <= i < len(ours):
                 self.art_wants.put((client, i, ours[i]))
+        elif c == "board":          # the leaderboard on a second screen asks for its rows
+            client.send(self.board.message())
+        elif c == "open":           # a row of that leaderboard: start the app again
+            app = str(m.get("app", ""))
+            if app and all(ch.isalnum() or ch in "._-" for ch in app):
+                subprocess.Popen(["kstart", "--application", app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.sound("launch")
+        elif c == "dim":            # a menu or the leave screen is up on one screen: the others dim
+            self.wire.cast({"t": "dim", "on": bool(m.get("on")), "screen": str(m.get("screen", ""))})
+        elif c == "clock":          # the main screen's triangle clock, so the triangles on every screen move as one
+            self.wire.cast({"t": "clock", "v": float(m.get("v", 0)), "from": str(m.get("screen", ""))})
+        elif c == "panel":          # a stage on another screen: give it a slim panel
+            threading.Thread(target=self.side_panel, args=(int(m.get("screen", 0)), str(m.get("name", ""))), daemon=True).start()
+        elif c == "song":           # the song was dragged onto another screen: that one shows it
+            self.wire.cast({"t": "song", "screen": str(m.get("screen", ""))})
         elif c == "winddown":
             threading.Thread(target=self.juke.wind_down, daemon=True).start()
             self.sound("goodbye")
@@ -798,6 +864,11 @@ class Band:
             self.wire.cast({"t": "look", "look": self.look})
         elif method == "Send":
             self.wire.take(*a)
+        elif method == "Focus":         # from the KWin script: the id of the app now in front
+            self.board.focus(a[0])
+        elif method == "Pointer":       # from the KWin script: the pointer went to another screen
+            self.pointer = a[0]
+            self.wire.cast({"t": "pointer", "screen": a[0]})
         elif method == "Status":
             clock = self.ears.an.clock
             out = GLib.Variant("(s)", (json.dumps({

@@ -9,3 +9,7 @@ cursorTheme=Plectrum
 
 [KSplash]
 Theme=org.plectrum.desktop
+
+# a desktop on a screen added later is the stage too (it shows songs, a leaderboard or the visualiser there)
+[Desktop][org.kde.plasma.desktop]
+Containment=org.plectrum.stage

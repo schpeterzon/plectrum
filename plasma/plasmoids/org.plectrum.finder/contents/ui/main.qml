@@ -19,12 +19,15 @@ PlasmoidItem {
     function toggle() {
         if (!bar)
             bar = drop.createObject(root, { visualParent: root });
+        if (!bar.visible)
+            bar.visualParent = here.aim();
         bar.toggle();
     }
     Connections { target: Plasmoid; function onActivated() { root.toggle(); } }
 
     Look { id: theme; skin: link.look }
     Link { id: link }
+    Here { id: here; link: link; fallback: root }
     Kicker.RunnerModel {
         id: finder
         appletInterface: root
@@ -62,6 +65,7 @@ PlasmoidItem {
         id: drop
         Kicker.DashboardWindow {
             id: win
+            onVisibleChanged: here.dim(visible)
             backgroundColor: "transparent"
             keyEventProxy: page.input
             onKeyEscapePressed: page.back()

@@ -1,5 +1,5 @@
 #version 440
-// osu!'s visualiser: 200 bars, five times around the circle. Two grid columns per bar, the second is the gap.
+// osu!'s visualiser: 200 bars, five times around the circle (or once along a line). Two grid columns per bar, the second is the gap.
 // Each bar reaches past its level to where its cap hangs: the loudest it has been lately, falling slowly.
 layout(location = 0) in vec4 qt_Vertex;
 layout(location = 1) in vec2 qt_MultiTexCoord0;
@@ -13,6 +13,7 @@ layout(std140, binding = 0) uniform buf {
     float strength;
     float spin;
     float cap;
+    float line;
     vec2 centre;
     vec4 c0; vec4 c1; vec4 c2; vec4 c3;
     mat4 a0; mat4 a1; mat4 a2; mat4 a3; mat4 a4; mat4 a5; mat4 a6; mat4 a7; mat4 a8; mat4 a9; mat4 a10; mat4 a11; mat4 a12;
@@ -48,6 +49,10 @@ void main()
     float top = pk < 0.01 ? 0.0 : max(len, pk * reach);
     float whole = top > 0.0 ? top + cap : len;
     vec2 p = centre + d * (radius + far * whole) + n * edge * radius * 0.01555;
+    if (line > 0.5) {       // a row of 200 bars standing on a line (the visualiser screen): radius is half its length
+        float pitch = radius / 100.0;
+        p = turn > 0 ? centre : vec2(centre.x - radius + (float(i) + 0.5) * pitch + edge * pitch * 0.36, centre.y - far * whole);
+    }
     at = vec2(float(ix) * 0.5, far * whole);
     info = vec3(len, top > 0.0 ? top : -1000.0, fract(turns + spin));
     gl_Position = qt_Matrix * vec4(p, 0.0, 1.0);

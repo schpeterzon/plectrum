@@ -2,6 +2,8 @@ import QtQuick
 import "shared"
 
 // osu!'s pause screen. A skin brings its own buttons; a small label says what they do here.
+// With the skin's buttons they sit where osu! puts them (a quarter, half and three quarters down the screen,
+// at the skin's own size), because skins draw their pause-overlay around those places.
 Item {
     id: leave
     property var look
@@ -9,6 +11,7 @@ Item {
     property real u: 1
     property real k: 1
     property bool shown: false
+    readonly property bool skinned: !!(look.pic("pauseStay") || look.pic("pauseRetry") || look.pic("pauseQuit"))
     signal stay
     signal plain(string what)
     signal confirmed(string what)
@@ -25,9 +28,8 @@ Item {
         source: art ? art.src : ""
         fillMode: Image.PreserveAspectCrop
     }
-    Column {
-        anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.verticalCenter; verticalCenterOffset: -50 * leave.u }
-        spacing: 34 * leave.u
+    Item {
+        anchors.fill: parent
         Repeater {
             model: [{ text: "continue", tip: "back to the desktop", icon: "play", art: "pauseStay", tone: "#7fb800", run: "" },
                     { text: "restart", tip: "hold to restart the computer", icon: "restart", art: "pauseRetry", tone: "#e09400", run: "requestReboot" },
@@ -35,8 +37,14 @@ Item {
             HoldButton {
                 required property var modelData
                 required property int index
-                width: 640 * leave.u; height: 128 * leave.u
                 art: leave.look.pic(modelData.art)
+                // with art: the picture's size, but never wider than the screen or taller than its own quarter
+                width: art ? Math.min(leave.width, art.w * leave.k) : 640 * leave.u
+                height: art ? Math.min(leave.height * 0.2, art.h * leave.k) : 128 * leave.u
+                readonly property real middle: leave.skinned ? leave.height * (0.25 + index * 0.25)
+                                                             : leave.height / 2 - 50 * leave.u + (index - 1) * 162 * leave.u
+                x: (leave.width - width) / 2
+                y: middle - height / 2
                 text: modelData.text; tip: modelData.tip; icon: modelData.icon; tone: modelData.tone
                 number: index
                 hold: modelData.run !== ""
@@ -45,7 +53,7 @@ Item {
         }
     }
     Row {
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 90 * leave.u }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: (leave.skinned ? 44 : 90) * leave.u }     // lower, under the third of osu!'s places
         spacing: 26 * leave.u
         Repeater {
             model: [["lock", "lock", "lock"], ["sleep", "moon", "suspend"], ["log out", "logout", "requestLogout"]]
@@ -86,6 +94,7 @@ Item {
         }
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
+        z: containsMouse ? 1 : 0        // its label goes over the next button, not under it
         Accessible.name: text
         Accessible.role: Accessible.Button
         scale: pressed ? 0.97 : containsMouse ? 1.06 : 1
@@ -122,7 +131,7 @@ Item {
             Text { text: b.text; font { family: leave.look.font; weight: 700; pixelSize: (b.big ? 42 : 25) * leave.u } color: "white" }
         }
         Image {
-            readonly property real fit: b.art ? Math.min(leave.k, b.width * 1.2 / b.art.w, b.height * 1.35 / b.art.h) : 1
+            readonly property real fit: b.art ? Math.min(leave.k, leave.width / b.art.w) : 1
             visible: !!b.art
             anchors.centerIn: parent
             width: b.art ? b.art.w * fit : 0; height: b.art ? b.art.h * fit : 0
@@ -130,12 +139,21 @@ Item {
             mipmap: true
         }
         Rectangle { visible: !!b.art; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom } width: parent.width * 0.7 * Math.min(1, b.charge); height: 8 * leave.u; radius: height / 2; color: leave.look.c.accent }
-        Text {
-            anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 2 * leave.u }
-            text: b.tip
-            opacity: b.containsMouse || b.art ? 0.9 : 0
-            font { family: leave.look.font; weight: 600; pixelSize: 20 * leave.u }
-            color: "white"; style: Text.Outline; styleColor: "#50000000"
+        Rectangle {         // under a skin's picture: on a dark pill, so it reads on any skin
+            anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: (b.art ? 6 : 2) * leave.u }
+            visible: b.tip !== ""
+            width: tipText.width + 28 * leave.u; height: tipText.height + (b.art ? 10 : 0) * leave.u
+            radius: height / 2
+            color: b.art ? "#cc0d0a14" : "transparent"
+            opacity: b.containsMouse || b.art ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 160 } }
+            Text {
+                id: tipText
+                anchors.centerIn: parent
+                text: b.tip
+                font { family: leave.look.font; weight: 600; pixelSize: 20 * leave.u }
+                color: "white"; style: b.art ? Text.Normal : Text.Outline; styleColor: "#50000000"
+            }
         }
     }
 }

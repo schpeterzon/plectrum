@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # Plectrum for KDE Plasma 6.3 or newer (CachyOS/Arch, Fedora, Debian 13, NixOS).
-#   ./install.sh [--skin FILE.osk] [--taps] [--terminal] [--keep-panel] [--reset-layout] [--no-deps]
+#   ./install.sh [--skin FILE.osk] [--taps] [--terminal] [--keep-panel] [--reset-layout] [--no-osu] [--no-deps]
 #     --skin FILE     start with this osu! skin (you can change it any time)
 #     --taps          hit sounds as you type and a combo counter (a small sandboxed system service)
 #     --terminal      install kitty and zsh, make kitty KDE's terminal and zsh your shell (both follow the skin)
 #     --keep-panel    leave your panels alone
 #     --reset-layout  set up the panel and desktop again (an update normally leaves them as they are)
+#     --no-osu        do not install or update osu!lazer
 #     --no-deps       do not install packages (NixOS: do not rebuild the Nix environment if there is one)
 set -euo pipefail
 from=$PWD
 cd "$(dirname "$(readlink -f "$0")")"
 . ./lib.sh
-skin= taps= terminal= layout= deps=1
+skin= taps= terminal= layout= deps=1 osu=1
 while [ $# -gt 0 ]; do
     case $1 in
         --skin) skin=$(cd "$from" && readlink -e "${2:-}") || die "There is no file ${2:-}"; shift ;;
-        --taps) taps=1 ;; --terminal) terminal=1 ;; --keep-panel|--reset-layout) layout="$layout $1" ;; --no-deps) deps= ;;
-        -h|--help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit ;;
+        --taps) taps=1 ;; --terminal) terminal=1 ;; --keep-panel|--reset-layout) layout="$layout $1" ;; --no-deps) deps= ;; --no-osu) osu= ;;
+        -h|--help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit ;;
         *) die "Unknown option: $1 (see --help)" ;;
     esac; shift
 done
@@ -25,7 +26,7 @@ done
 nixos=
 if [ -e /etc/NIXOS ] || grep -qs '^ID=nixos' /etc/os-release; then
     # nothing to install system-wide: Python, mpv and friends are built with Nix into ~/.local/share/plectrum/env
-    nixos=1 inst=nix_deps pk=
+    nixos=1 inst=nix_deps pk= fuse=
     plasma="services.desktopManager.plasma6.enable = true;  in configuration.nix, then sudo nixos-rebuild switch"
     v=
     nix_deps() {
@@ -44,11 +45,11 @@ if [ -e /etc/NIXOS ] || grep -qs '^ID=nixos' /etc/os-release; then
 elif have pacman; then
     plasma="sudo pacman -S --needed plasma-meta konsole dolphin" inst="sudo pacman -S --needed --noconfirm"
     v=$(pacman -Q plasma-workspace 2>/dev/null | cut -d' ' -f2 || true)
-    pk="python python-numpy python-gobject python-mutagen python-pillow mpv libpulse aurorae"
+    pk="python python-numpy python-gobject python-mutagen python-pillow mpv libpulse aurorae" fuse=fuse3
 elif [ -e /run/ostree-booted ] && have rpm-ostree; then     # Bazzite, Kinoite, Aurora: dnf is blocked there
     plasma="rpm-ostree rebase to a KDE image (Kinoite, Aurora or Bazzite)" inst=layer
     v=$(rpm -q --qf '%{VERSION}' plasma-workspace 2>/dev/null || true)
-    pk="python3 python3-numpy python3-gobject python3-mutagen python3-pillow mpv pulseaudio-libs pulseaudio-utils aurorae"
+    pk="python3 python3-numpy python3-gobject python3-mutagen python3-pillow mpv pulseaudio-libs pulseaudio-utils aurorae" fuse=fuse3
     layer() {       # adds only what the image lacks
         local miss=() p
         for p; do rpm -q "$p" >/dev/null 2>&1 || miss+=("$p"); done
@@ -63,11 +64,11 @@ elif [ -e /run/ostree-booted ] && have rpm-ostree; then     # Bazzite, Kinoite, 
 elif have dnf; then
     plasma="sudo dnf install @kde-desktop-environment" inst="sudo dnf install -y"
     v=$(rpm -q --qf '%{VERSION}' plasma-workspace 2>/dev/null || true)
-    pk="python3 python3-numpy python3-gobject python3-mutagen python3-pillow mpv pulseaudio-libs pulseaudio-utils aurorae"
+    pk="python3 python3-numpy python3-gobject python3-mutagen python3-pillow mpv pulseaudio-libs pulseaudio-utils aurorae" fuse=fuse3
 elif have apt-get; then
     plasma="sudo apt install kde-plasma-desktop" inst="sudo apt-get install -y"
     v=$(dpkg-query -W -f '${Version}' plasma-workspace 2>/dev/null || true)
-    pk="python3 python3-numpy python3-gi python3-mutagen python3-pil mpv libpulse0 pulseaudio-utils qml6-module-qtquick-shapes"
+    pk="python3 python3-numpy python3-gi python3-mutagen python3-pil mpv libpulse0 pulseaudio-utils qml6-module-qtquick-shapes" fuse=fuse3
 else die "This needs pacman, dnf, apt or NixOS."; fi
 
 have plasmashell || die "KDE Plasma is not installed. Install it, log in to a Plasma session and run this again:
@@ -85,6 +86,7 @@ if [ -n "$nixos" ]; then
 then run sudo nixos-rebuild switch, log out and in, and run this again."
     [ -z "$deps" ] && [ -x "$HOME_P/env/bin/python3" ] || deps=1      # the environment is not optional here
 elif [ -n "$terminal" ]; then pk="$pk kitty zsh zsh-syntax-highlighting zsh-autosuggestions"; fi
+[ -z "$osu" ] || pk="$pk $fuse"      # ppy's osu!lazer is an AppImage, and AppImages start through FUSE
 if [ -n "$deps" ]; then
     [ -n "$nixos" ] || say "Installing packages"
     $inst $pk
@@ -109,7 +111,7 @@ mkdir -p "$HOME_P" "$CONF/plectrum" "$CONF/systemd/user" "$CONF/autostart" "$HOM
 put() { rm -rf "$2/$(basename "$1")"; cp -r "$1" "$2/"; }
 for d in band music shell; do put $d "$HOME_P"; done
 rm -rf "$HOME_P/band/__pycache__"
-cp lib.sh apply.sh uninstall.sh "$HOME_P/"
+cp lib.sh apply.sh uninstall.sh osu.sh "$HOME_P/"
 install -m755 plectrum "$HOME/.local/bin/plectrum"
 
 for p in plasma/plasmoids/*; do
@@ -133,6 +135,9 @@ mkdir -p "$DATA/mime/packages" "$DATA/applications"
 cp theme/plectrum-osk.xml "$DATA/mime/packages/"; sed "s#@HOME@#$HOME#" theme/plectrum-skin.desktop >"$DATA/applications/plectrum-skin.desktop"
 update-mime-database "$DATA/mime" >/dev/null 2>&1 || true; update-desktop-database "$DATA/applications" >/dev/null 2>&1 || true
 [ -z "$skin" ] || (cd / && python3 "$HOME_P/band/skin.py" use "$skin" >/dev/null) || say "That skin did not work, so you get the standard one."
+
+# osu!lazer itself: installed if missing, updated if old (osu.sh never stops the install)
+[ -z "$osu" ] || bash "$HOME_P/osu.sh" || say "osu!lazer was not set up. Run  plectrum osu  later."
 
 if [ -n "$terminal" ]; then
     have kitty && have zsh || die "--terminal needs kitty and zsh. Install them, or run this without --no-deps."

@@ -17,12 +17,15 @@ PlasmoidItem {
     function toggle() {
         if (!list)
             list = window.createObject(root, { visualParent: root });
+        if (!list.visible)
+            list.visualParent = here.aim();
         list.toggle();
     }
     Connections { target: Plasmoid; function onActivated() { root.toggle(); } }
 
     Look { id: theme; skin: wire.look }
     Link { id: wire }
+    Here { id: here; link: wire; fallback: root }
 
     fullRepresentation: MouseArea {
         id: button
@@ -72,6 +75,7 @@ PlasmoidItem {
         id: window
         Kicker.DashboardWindow {
             id: dash
+            onVisibleChanged: here.dim(visible)
             backgroundColor: "transparent"
             onKeyEscapePressed: page.back()
             keyEventProxy: page.input

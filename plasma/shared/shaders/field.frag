@@ -11,6 +11,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 mid;
     vec4 warm;
     vec2 size;
+    vec2 origin;
 };
 // One layer of drifting triangles: one per grid cell, pointing up. Returns how much it lightens (+) or darkens (-).
 float hash(vec2 p, float k)
@@ -34,7 +35,7 @@ float triangles(vec2 p, float cell, float seed, float full)
 }
 void main()
 {
-    vec2 p = qt_TexCoord0 * size, q = p / unit;
+    vec2 p = qt_TexCoord0 * size + origin, q = p / unit;      // origin: where this screen sits on the whole desktop
     float y = qt_TexCoord0.y;
     vec3 c = y < 0.55 ? mix(deep.rgb, mid.rgb, y / 0.55) : mix(mid.rgb, warm.rgb, (y - 0.55) / 0.45);
     float t = 0.0, s = 1.0;

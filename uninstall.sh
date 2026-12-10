@@ -32,8 +32,9 @@ if [ -f "$HOME_P/old-shell" ] && [ "$(basename "$(getent passwd "$(id -un)" | cu
     say "Giving you back $(cat "$HOME_P/old-shell") as your shell (needs sudo)"
     sudo usermod -s "$(cat "$HOME_P/old-shell")" "$(id -un)"
 fi
-# only if somebody picked Plectrum in System Settings, under Global Theme
-[ -n "$live" ] && [ "$(rawget kdeglobals "[KDE]" LookAndFeelPackage)" = org.plectrum.desktop ] && plasma-apply-lookandfeel -a "$(cat "$HOME_P/old-global" 2>/dev/null || echo org.kde.breeze.desktop)" >/dev/null 2>&1
+# only if somebody picked Plectrum in System Settings, under Global Theme (apply.sh sets only its name, and the
+# settings put back below give the old name back)
+[ -n "$live" ] && ! grep -qsF "$(printf "kdeglobals\t[KDE]\tLookAndFeelPackage\t")" "$UNDO" && [ "$(rawget kdeglobals "[KDE]" LookAndFeelPackage)" = org.plectrum.desktop ] && plasma-apply-lookandfeel -a "$(cat "$HOME_P/old-global" 2>/dev/null || echo org.kde.breeze.desktop)" >/dev/null 2>&1
 [ -n "$live" ] && [ -f "$HOME_P/old-scheme" ] && plasma-apply-colorscheme "$(cat "$HOME_P/old-scheme")" >/dev/null 2>&1
 [ -f "$HOME_P/old-scheme.unset" ] && unset_key kdeglobals "[General]" ColorScheme     # it was never set: leave it unset
 # ask KDE for the old pointer first, so GTK apps hear about it too

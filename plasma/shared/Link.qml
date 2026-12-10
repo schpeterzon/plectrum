@@ -11,6 +11,7 @@ Item {
     property var config: ({})
     property var vol: null              // the speakers: { master: 0-150, off: muted }
     property var stats: null            // for the player card: { minutes, plays, songs, since }
+    property string pointer: ""         // the screen the pointer is on, by name, as KWin tells the daemon
     readonly property bool muted: !!config.mute
     signal frame(var f)
     signal message(var m)
@@ -47,6 +48,8 @@ Item {
                     link.vol = m;
                 } else if (m.t === "stats") {
                     link.stats = m;
+                } else if (m.t === "pointer") {
+                    link.pointer = m.screen;
                 }
                 link.message(m);
             }

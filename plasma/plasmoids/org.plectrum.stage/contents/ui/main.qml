@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Window
+import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import org.kde.taskmanager as TaskManager
 
@@ -10,14 +12,78 @@ ContainmentItem {
         return r && r.width > 0 ? r : Qt.rect(0, 0, width, height);
     }
 
-    Stage {
+    // Where this screen sits among the others. The main screen (the first) has the main menu; each other screen shows one
+    // thing, picked by right-clicking it. Left to itself, the second screen gets the song select, the third the
+    // visualiser, the rest the triangles.
+    readonly property int screenNo: Plasmoid.screen >= 0 && Plasmoid.screen < 64 ? Plasmoid.screen : 0
+    readonly property var spread: {
+        const all = Qt.application.screens;
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (let i = 0; i < all.length; ++i) {
+            const s = all[i];
+            x0 = Math.min(x0, s.virtualX); y0 = Math.min(y0, s.virtualY);
+            x1 = Math.max(x1, s.virtualX + s.width); y1 = Math.max(y1, s.virtualY + s.height);
+        }
+        if (all.length < 2)
+            return { many: false, origin: Qt.point(0, 0), size: Qt.size(width, height) };
+        return { many: true, origin: Qt.point(root.Screen.virtualX - x0, root.Screen.virtualY - y0), size: Qt.size(x1 - x0, y1 - y0) };
+    }
+    readonly property var roles: [["main", "Main menu"], ["songs", "Song select"], ["board", "Leaderboard"], ["visualiser", "Visualiser"], ["calm", "Calm"]]
+    readonly property string role: {
+        if (!spread.many) return "main";
+        const r = Plasmoid.configuration.role;
+        if (roles.some(x => x[0] === r)) return r;
+        return screenNo === 0 ? "main" : screenNo === 1 ? "songs" : screenNo === 2 ? "visualiser" : "calm";
+    }
+
+    // right-click the desktop: what this screen shows
+    PlasmaCore.ActionGroup { id: choice }
+    component RoleAction: PlasmaCore.Action {
+        property int which
+        text: "This screen: " + root.roles[which][1]
+        checkable: true
+        checked: root.role === root.roles[which][0]
+        visible: root.spread.many
+        actionGroup: choice
+        onTriggered: Plasmoid.configuration.role = root.roles[which][0]
+    }
+    Plasmoid.contextualActions: [
+        RoleAction { which: 0 }, RoleAction { which: 1 }, RoleAction { which: 2 }, RoleAction { which: 3 }, RoleAction { which: 4 },
+        PlasmaCore.Action { isSeparator: true; visible: root.spread.many }
+    ]
+
+    Loader {
         anchors.fill: parent
-        usable: root.usable
-        asleep: windows.covered
-        ownWallpaper: Plasmoid.configuration.ownWallpaper
-        hour12: Plasmoid.configuration.hour12
-        trail: Plasmoid.configuration.trail
-        onConfigure: (key, value) => Plasmoid.configuration[key] = value
+        sourceComponent: root.role === "main" ? stage : side
+    }
+    Component {
+        id: stage
+        Stage {
+            usable: root.usable
+            asleep: windows.covered
+            ownWallpaper: Plasmoid.configuration.ownWallpaper
+            hour12: Plasmoid.configuration.hour12
+            trail: Plasmoid.configuration.trail
+            onConfigure: (key, value) => Plasmoid.configuration[key] = value
+            screenName: root.Screen.name
+            screenIndex: root.screenNo
+            origin: root.spread.origin
+            desktop: root.spread.size
+            many: root.spread.many
+        }
+    }
+    Component {
+        id: side
+        Side {
+            usable: root.usable
+            asleep: windows.covered
+            ownWallpaper: Plasmoid.configuration.ownWallpaper
+            role: root.role
+            screenName: root.Screen.name
+            screenIndex: root.screenNo
+            origin: root.spread.origin
+            desktop: root.spread.size
+        }
     }
 
     // stop drawing while a maximised or fullscreen window hides the desktop

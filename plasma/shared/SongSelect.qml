@@ -13,6 +13,7 @@ Item {
     property var model
     property bool shown: false
     property bool choosing: true                // false: clicking a row plays it and stays (songs)
+    property bool closable: true                // false: it stays (the song select on a second screen), no back button
     property string hint: ""
     property string note: ""                    // "214 apps"
     property string empty: ""
@@ -369,6 +370,7 @@ Item {
         }
         FootButton {
             id: backButton
+            visible: page.closable
             x: look.pic("back") ? 0 : -24 * page.u
             look: page.look; link: page.link; u: page.u; k: page.k
             art: look.pic("back"); tall: 999
@@ -376,7 +378,7 @@ Item {
             onHit: { page.link.sound("back"); page.closed(); }
         }
         FootButton {
-            x: backButton.x + backButton.width + 22 * page.u
+            x: page.closable ? backButton.x + backButton.width + 22 * page.u : 0
             look: page.look; link: page.link; u: page.u; k: page.k
             art: look.pic("random"); over: look.pic("randomOver")
             name: "random"; glyph: "shuffle"; tone: "#b3ff66"

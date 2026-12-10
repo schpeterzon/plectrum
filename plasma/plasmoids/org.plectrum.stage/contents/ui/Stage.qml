@@ -11,6 +11,13 @@ Item {
     property bool hour12: false
     property bool trail: true
     signal configure(string key, bool value)
+    // where this screen is, when there are more: the other screens show songs, a leaderboard or the visualiser (Side.qml)
+    property string screenName: ""
+    property int screenIndex: 0
+    property point origin: Qt.point(0, 0)   // its top left on the whole desktop
+    property size desktop: Qt.size(width, height)
+    property bool many: false
+    property string dimmedBy: ""            // a menu is up on another screen: this one dims
 
     property string mode: "home"            // home, menu, leave, songs, settings
     property string from: "home"
@@ -54,7 +61,12 @@ Item {
             else if (m.t === "skinning") { toast.say(m.on ? "Changing skin…" : m.error || "", m.on); }
             else if (m.t === "look") stage.dressed();
             else if (m.t === "art") songs.got(m);
+            else if (m.t === "dim") {
+                if (m.on && m.screen !== stage.screenName) stage.dimmedBy = m.screen || "?";
+                else if (!m.on && (m.screen || "?") === stage.dimmedBy) stage.dimmedBy = "";
+            }
         }
+        onOnlineChanged: if (online && stage.screenIndex > 0) send({ c: "panel", screen: stage.screenIndex, name: stage.screenName })
     }
     // osu!'s main menu on every beat: the circle gives a little, the screen's edges flash once a bar (every beat in kiai,
     // left and right in turn), and in kiai the circle lights up and throws triangles
@@ -74,6 +86,14 @@ Item {
         toast.waiting = false;
     }
     Sessions.SessionManagement { id: session }
+    // the leave screen dims the other screens; the triangle clock goes to them, so the triangles move as one
+    readonly property bool covering: mode === "leave"
+    onCoveringChanged: if (many) link.send({ c: "dim", on: covering, screen: screenName })
+    Timer {
+        interval: 1000; repeat: true
+        running: stage.many && motor.running && link.online
+        onTriggered: link.send({ c: "clock", v: stage.time, screen: stage.screenName })
+    }
 
     // ------------------------------------------------------------------ getting around
     function run(what) { link.send({ c: "run", what: what }); }
@@ -142,7 +162,7 @@ Item {
     Item {
         anchors.fill: parent
         visible: !stage.ownWallpaper
-        Field { anchors.fill: parent; visible: !photo.ready && beatmap.cover < 1; look: look; unit: stage.u; time: stage.time; pulse: stage.pulse }
+        Field { anchors.fill: parent; visible: !photo.ready && beatmap.cover < 1; look: look; unit: stage.u; time: stage.time; pulse: stage.pulse; origin: stage.origin }
         Image {
             id: photo
             readonly property bool ready: status === Image.Ready && String(source) !== ""
@@ -169,36 +189,14 @@ Item {
         opacity: ({ home: beatmap.ready && !stage.ownWallpaper ? 0.3 : photo.ready || stage.ownWallpaper ? 0.12 : 0, menu: 0.3, songs: 0.62, leave: 0.72, settings: 0.3 })[stage.mode]
         Behavior on opacity { NumberAnimation { duration: 400 } }
     }
-    Item {      // the edges light up with the music: on the beat when we know it, else with every punch
+    Edges {
         id: edges
         anchors.fill: parent
-        function flash(side, amp, length) { const e = side ? right : left; e.peak = (stage.kiai ? 0.75 : 0.45) * amp; e.fade = length; e.go.restart(); }
-        readonly property real loose: stage.playing && stage.beat < 0 && stage.mode !== "songs" ? Math.min(0.5, stage.pulse * stage.pulse * 0.5) : 0
-        Edge { id: left; index: 0 }
-        Edge { id: right; index: 1 }
+        look: look; u: stage.u; kiai: stage.kiai
+        loose: stage.playing && stage.beat < 0 && stage.mode !== "songs" ? Math.min(0.5, stage.pulse * stage.pulse * 0.5) : 0
+        leftOuter: stage.origin.x < 1
+        rightOuter: stage.origin.x + stage.width > stage.desktop.width - 1
     }
-    component Edge: Rectangle {
-            id: edge
-            required property int index
-            property real glow: 0
-            property real peak: 0
-            property real fade: 500
-            readonly property alias go: going
-            SequentialAnimation {
-                id: going
-                NumberAnimation { target: edge; property: "glow"; to: edge.peak; duration: 65; easing.type: Easing.OutQuad }
-                NumberAnimation { target: edge; property: "glow"; to: 0; duration: edge.fade; easing.type: Easing.InQuad }
-            }
-            x: index ? parent.width - width : 0
-            width: 320 * stage.u; height: parent.height
-            opacity: Math.max(glow, edges.loose)
-            visible: opacity > 0.003
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: index ? 1 : 0; color: look.combo(index) }
-                GradientStop { position: index ? 0 : 1; color: "transparent" }
-            }
-        }
 
     // ------------------------------------------------------------------ empty space
     MouseArea {
@@ -218,9 +216,16 @@ Item {
     }
     DropArea {
         anchors.fill: parent
-        onEntered: d => { const ok = d.hasUrls && d.urls.some(x => /\.(osk)$/i.test(x)); d.accepted = ok; if (ok) toast.say("Drop it to wear this skin", true); }
+        readonly property string song: "application/x-plectrum-song"
+        onEntered: d => {
+            if (d.formats.indexOf(song) >= 0) { d.accept(Qt.CopyAction); return; }      // the song, back from another screen
+            const ok = d.hasUrls && d.urls.some(x => /\.(osk)$/i.test(x)); d.accepted = ok; if (ok) toast.say("Drop it to wear this skin", true);
+        }
         onExited: toast.say("", false)
-        onDropped: d => { const f = d.urls.find(x => /\.osk$/i.test(x)); if (f) { d.accept(Qt.CopyAction); link.send({ c: "skin", id: decodeURIComponent(String(f).replace(/^file:\/\//, "")) }); } }
+        onDropped: d => {
+            if (d.formats.indexOf(song) >= 0) { d.accept(Qt.CopyAction); link.send({ c: "song", screen: stage.screenName }); return; }
+            const f = d.urls.find(x => /\.osk$/i.test(x)); if (f) { d.accept(Qt.CopyAction); link.send({ c: "skin", id: decodeURIComponent(String(f).replace(/^file:\/\//, "")) }); }
+        }
     }
 
     // ------------------------------------------------------------------ the menu bar
@@ -516,7 +521,22 @@ Item {
             Text { id: title; width: parent.width; text: stage.np ? stage.np.title : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 700; pixelSize: 28 * stage.u } color: "white" }
             Text { id: artist; width: parent.width; text: stage.np ? stage.np.artist || stage.np.player : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 600; pixelSize: 21 * stage.u } color: look.c.dim }
         }
-        MouseArea { id: tagArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: link.sound("hover", 1); onClicked: { stage.forceActiveFocus(); link.sound("select"); link.player("toggle"); } }
+        MouseArea {
+            id: tagArea
+            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+            drag.target: stage.many ? carry : null
+            onEntered: link.sound("hover", 1)
+            onPressed: m => { if (stage.many) { carry.Drag.hotSpot = Qt.point(m.x, m.y); tag.grabToImage(r => carry.Drag.imageSource = r.url); } }
+            onClicked: { stage.forceActiveFocus(); link.sound("select"); link.player("toggle"); }
+        }
+        Item {      // drag the song onto another screen and it shows there, big
+            id: carry
+            Drag.active: tagArea.drag.active
+            Drag.dragType: Drag.Automatic
+            Drag.supportedActions: Qt.CopyAction
+            Drag.mimeData: ({ "application/x-plectrum-song": "now playing" })
+            Drag.onDragFinished: { x = 0; y = 0; }
+        }
         MouseArea {         // click the bar to jump there
             id: seek
             x: groove.x - 10 * stage.u; width: groove.width + 20 * stage.u
@@ -630,122 +650,14 @@ Item {
     }
 
     // ------------------------------------------------------------------ songs
-    SongSelect {
+    Songs {
         id: songs
-        property var rows: []               // {t, a, len, src} from the music folders, {t, a, src, art, icon, when, j} from other apps
-        property bool mpv: true
-        property var arts: ({})             // pictures of our own songs, as the daemon finds them: i -> {art, wide}
-        property var asked: ({})
-        function got(m) { const a = Object.assign({}, arts); a[m.i] = m; arts = a; }
-        property string group: ""           // "" for everything, else a source
-        readonly property var groups: {
-            const n = {}, order = [];
-            for (const r of rows) { if (!(r.src in n)) { n[r.src] = 0; order.push(r.src); } n[r.src]++; }
-            return order.length > 1 ? [{ name: "", count: rows.length }].concat(order.map(k => ({ name: k, count: n[k] }))) : [];
-        }
-        function fill(m) {
-            const out = m.tracks.map((t, i) => ({ t: t[0], a: t[1], len: t[2], src: t[3] || "Music", i: i }));
-            (m.away || []).forEach((x, j) => out.push({ t: x[0], a: x[1], src: x[2] || "elsewhere", art: x[3], icon: x[4], when: x[5], j: j }));
-            rows = out; mpv = m.mpv; arts = {}; asked = {};
-            if (group && !out.some(r => r.src === group)) group = "";
-            filter();
-        }
-        function filter() {
-            const q = text.toLowerCase().split(/\s+/).filter(Boolean), out = [];
-            for (let i = 0; i < rows.length; ++i) {
-                const r = rows[i], hay = (r.t + " " + r.a + " " + r.src).toLowerCase();
-                if ((!group || r.src === group) && q.every(w => hay.includes(w))) out.push(i);
-            }
-            model = out;
-        }
-        function pick(g) { if (g === group) return; group = g; link.sound("select", groups.findIndex(x => x.name === g)); filter(); reset(); }
-        function play(row) {
-            const r = rows[model[row]];
-            if (!r) return;
-            link.send(r.j !== undefined ? { c: "away", j: r.j } : { c: "track", i: r.i });
-            link.sound("launch"); stage.idleSince = Date.now();
-        }
-        function ago(t) {
-            const s = Date.now() / 1000 - t;
-            return !t ? "" : s < 3600 ? Math.max(1, Math.round(s / 60)) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago";
-        }
         x: stage.usable.x; y: stage.usable.y; width: stage.usable.width; height: stage.usable.height
         look: look; link: link
+        np: stage.np; playing: stage.playing; bpm: clock.bpm
         shown: stage.mode === "songs"
-        enabled: shown
-        visible: shown || fading.running
-        onShownChanged: if (shown) { text = ""; input.forceActiveFocus(); } else fading.restart()
-        Timer { id: fading; interval: 700 }
-        hint: groups.length ? "Tab: next source · F2: random song" : "F2 for a random song"
-        note: rows.length + (rows.length === 1 ? " song" : " songs")
-        empty: !mpv ? "Install mpv to play songs from your Music folder." : text ? "No song matches “" + text + "”." : "Your Music folder is empty. Put some songs in it, or add other folders in ~/.config/plectrum/band.conf."
-        describe: (m, i) => {
-            const r = rows[m.modelData] || { t: "", a: "", src: "" }, away = r.j !== undefined, np = stage.np, facts = [];
-            const on = !!np && (away ? !np.ours : np.ours) && np.title === r.t;
-            if (r.len) facts.push(["length", Math.floor(r.len / 60) + ":" + String(r.len % 60).padStart(2, "0")]);
-            if (r.src !== "Music") facts.push([away ? "plays in" : "from", r.src]);
-            if (away && r.when) facts.push(["played", ago(r.when)]);
-            const pic = away ? null : arts[r.i], map = pic && pic.map;
-            if (map && map.by) facts.push(["mapped by", map.by]);
-            if (map && map.bpm.length) facts.push(["tempo", (map.bpm[0] === map.bpm[1] ? map.bpm[0] : map.bpm[0] + "–" + map.bpm[1]) + " BPM"]);
-            else if (on && clock.bpm > 0) facts.push(["tempo", Math.round(clock.bpm) + " BPM"]);
-            if (on && np.key) facts.push(["key", np.key]);
-            if (map && map.maps.length) {           // the hardest difficulty's numbers, as bars like osu!'s
-                const top = map.maps[map.maps.length - 1], mode = top[1], stat = (name, v) => [name, String(Math.round(v * 10) / 10), v / 10];
-                facts.push(["difficulty", top[0] + (map.maps.length > 1 ? ", hardest of " + map.maps.length : "")]);
-                if (mode) facts.push(["mode", ["osu!", "osu!taiko", "osu!catch", "osu!mania"][mode] || "osu!"]);
-                if (mode === 3) facts.push(["keys", String(top[2]), top[2] / 10]);
-                else if (mode !== 1) facts.push(stat("circle size", top[2]));
-                facts.push(stat("HP drain", top[3]), stat("accuracy", top[4]));
-                if (mode === 0 || mode === 2) facts.push(stat("approach rate", top[5]));
-            }
-            if (!away && r.i !== undefined && !asked[r.i]) { asked[r.i] = true; link.send({ c: "art", i: r.i }); }    // the rows on screen ask for theirs
-            return { title: r.t, sub: r.a, on: on, icon: away ? r.icon : "", thumb: away ? r.art || "" : pic ? pic.art : "", tag: on ? (stage.playing ? "now playing" : "paused") : "",
-                     art: on && np.art ? np.art : away ? r.art || "" : pic ? pic.art : "", wide: on && np.art ? !!np.wide : !!pic && pic.wide, facts: facts };
-        }
-        extras: Repeater {
-            model: songs.groups
-            MouseArea {
-                id: pill
-                required property var modelData
-                required property int index
-                readonly property bool on: songs.group === modelData.name
-                width: label.implicitWidth + 34 * stage.u; height: 46 * stage.u
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                scale: pressed ? 0.94 : containsMouse ? 1.06 : 1
-                Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
-                onEntered: link.sound("hover", index + 2)
-                onClicked: songs.pick(modelData.name)
-                Rectangle {
-                    anchors.fill: parent; radius: height / 2
-                    color: pill.on ? look.c.accent : pill.containsMouse ? look.c.b3 : look.c.b4
-                    Behavior on color { ColorAnimation { duration: 160 } }
-                }
-                Text {
-                    id: label
-                    anchors.centerIn: parent
-                    text: (pill.modelData.name || "all") + "  " + pill.modelData.count
-                    textFormat: Text.PlainText
-                    font { family: look.font; weight: 700; pixelSize: 21 * stage.u }
-                    color: pill.on ? "#1a1420" : "white"
-                }
-            }
-        }
-        onTyped: { filter(); stage.idleSince = Date.now(); }
-        onLaunched: row => play(row)
-        onRandomised: play(list.currentIndex)
-        onClosed: stage.back()
-        onKeyed: e => {
-            if (e.key === Qt.Key_Escape) stage.back();
-            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && list.count) play(Math.max(0, list.currentIndex));
-            else if ((e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) && groups.length) {
-                const at = groups.findIndex(x => x.name === group), n = groups.length;
-                pick(groups[(at + (e.key === Qt.Key_Tab ? 1 : n - 1)) % n].name);
-            }
-            else return;
-            e.accepted = true;
-        }
+        onTouched: stage.idleSince = Date.now()
+        onBack: stage.back()
     }
 
     Leave {
@@ -831,6 +743,13 @@ Item {
         Slant { anchors.fill: parent; radius: 12 * stage.u; color: look.c.accent }
         Slant { x: 8 * stage.u; width: parent.width - x; height: parent.height; radius: 12 * stage.u; color: look.c.b5 }
         Text { id: words; anchors.centerIn: parent; textFormat: Text.PlainText; font { family: look.font; weight: 700; pixelSize: 26 * stage.u } color: "white" }
+    }
+    Rectangle {     // a menu is up on another screen
+        anchors.fill: parent
+        color: "#0d0a14"
+        opacity: stage.dimmedBy ? 0.6 : 0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: 300 } }
     }
     Rectangle { id: curtain; anchors.fill: parent; color: "black"; opacity: 0; visible: opacity > 0 }
 }

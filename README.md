@@ -22,6 +22,14 @@ cd plectrum
 
 Then log out and back in once. The script asks for `sudo` to install a few packages (mpv, Pillow and some libraries). On Bazzite, Kinoite and Aurora it adds only what the image lacks, with `rpm-ostree`; if they can only arrive with the next boot, it says so: restart and run it again.
 
+It also gets you **osu!lazer**. If you don't have it, the script downloads ppy's own build (the AppImage from [osu!'s GitHub releases](https://github.com/ppy/osu/releases), about 190 MB) to `~/Applications/osu.AppImage` and puts it in the launcher as *osu!*. If you have it already, it brings it up to date:
+
+- **An AppImage** (in `~/Applications`, `~/AppImages`, `~/Downloads` or wherever a launcher entry points): replaced by ppy's newest release, in the same place.
+- **The Flatpak** (`sh.ppy.osu`): updated with `flatpak update`.
+- **A distro package** (AUR, nixpkgs): it only tells you if there is a newer version, since your package manager owns it.
+
+osu!lazer then updates itself whenever it starts. `plectrum osu` does the same check any time. A missing network never stops the install: it says so and goes on.
+
 To update, run the same line again (or `git pull` and `./install.sh` in your clone).
 
 | Option | |
@@ -29,14 +37,22 @@ To update, run the same line again (or `git pull` and `./install.sh` in your clo
 | `--skin FILE` | Start with this osu! skin (`.osk`, `.zip` or a skin folder) |
 | `--taps` | A hit sound for every key you press, and a combo counter |
 | `--terminal` | Also install kitty and zsh, make zsh your shell and kitty KDE's terminal (see [Terminal](#terminal)) |
-| `--keep-panel` | Leave your panels alone |
+| `--keep-panel` | Leave your panels alone, and give other screens no panel of their own |
 | `--reset-layout` | Set up the panel and desktop again. A normal re-run updates Plectrum and leaves your layout as it is. |
+| `--no-osu` | Don't install or update osu!lazer |
 
 ### NixOS
 
 Turn on Plasma 6 in `configuration.nix` (`services.desktopManager.plasma6.enable = true;`), then use the same line as everywhere else. NixOS has no packages to install, so instead the script builds what Plectrum needs (Python with its libraries, mpv and a few small tools) with Nix, from your system's nixpkgs, into `~/.local/share/plectrum/env`. On a system with flakes and no channels, it takes nixpkgs from the flake registry. It needs no `sudo` and adds nothing to your system or your profile. Running the line again updates that too, and after `plectrum uninstall` the next garbage collection frees the space.
 
-Two options touch the system, and on NixOS those belong in `configuration.nix`:
+Two options and osu!lazer touch the system, and on NixOS those belong in `configuration.nix`:
+
+- **osu!lazer** can't run as a downloaded AppImage on NixOS. nixpkgs has ppy's build as `osu-lazer-bin`, marked unfree, so allow that one package:
+
+  ```nix
+  environment.systemPackages = [ pkgs.osu-lazer-bin ];
+  nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "osu-lazer-bin" ];
+  ```
 
 - `--taps`: the typing service is a NixOS module.
 
@@ -80,6 +96,24 @@ It follows any player: Spotify, browsers, anything with media controls. With not
 
 ![The search bar and the panel clock's calendar](docs/panel.jpg)
 
+## More than one screen
+
+The main screen keeps the circle and the menu. The other screens don't copy it: each one shows one thing. Right-click a screen to pick what.
+
+![Four screens: the main menu, the song select, the leaderboard and the visualiser](docs/screens.jpg)
+
+| | |
+|---|---|
+| **Song select** | The music list, always open: the song's background, who mapped it, its tempo and difficulty, and the next three songs Plectrum's player will play. Click a song to play it. |
+| **Leaderboard** | The apps you used today, ranked by how long each was the one in front. Each gets a grade, as in osu! (SS for three hours, S for 90 minutes, then A, B, C and D), its share of the day and its combo (the days in a row you used it). Click one to open it. Your player card sits next to it, bigger. |
+| **Visualiser** | The song's background, its name, and the bars in a row along the bottom. In kiai time the screen flashes on the beat. |
+| **Calm** | Only the triangles, or the skin's background. |
+
+- A screen you plug in later picks for itself: the second one gets the song select, the third the visualiser, the rest stay calm. Each gets a slim panel with its own windows and the clock.
+- The triangles carry on from one screen to the next and move together, and only the outer edges of the whole desktop flash on the beat, not the edges where two screens meet.
+- The menus open where the pointer is. Meta and Alt+Space open on that screen, and the other screens dim while a menu or the leave screen is up.
+- Drag the song at the top right of the main screen onto another screen to show it there, big, with the visualiser. A button at the top right brings back what was there.
+
 ## Music from other apps
 
 The music list shows more than your Music folder:
@@ -112,7 +146,7 @@ What a skin changes:
 | `hitcircle`, `hitcircleoverlay`, `approachcircle`, number font | The clock circle and its digits |
 | `cursor`, `cursortrail` | The mouse pointer everywhere, and its trail on the desktop |
 | `menu-button-background`, `menu-back`, `selection-*` | The panels and buttons in the launcher and the music list. osu! paints the song panels pink and blue; here they take the skin's own colours |
-| `pause-*` | The leave screen |
+| `pause-*` | The leave screen. The skin's buttons sit where osu! puts them, so they line up with its pause picture, with a label under each saying what it does here |
 | Menu, click and hit sounds | The desktop's sounds. If the skin's clicks are silent files, rows in the launcher and the music list still click, with Plectrum's own sound |
 | `welcome`, `seeya` | The voice when you log in and leave |
 
@@ -142,6 +176,7 @@ zsh-syntax-highlighting and zsh-autosuggestions get the skin's colours too, if t
 ## Change things
 
 - **Desktop:** right-click it, *Configure Plectrum Stage*, *Stage*. You can show your own wallpaper, turn off the pointer trail or use a 12-hour clock. The settings in the menu do the same and set the sound volume.
+- **osu!lazer:** `plectrum osu` installs it or brings it up to date (see [Install](#install)).
 - **Sounds:** `plectrum mute`, `plectrum unmute`, `plectrum volume 40` (if your shell cannot find `plectrum`, it is in `~/.local/bin`)
 - **The rest** goes in `~/.config/plectrum/band.conf`. Run `systemctl --user restart plectrum-band` afterwards.
 
@@ -166,14 +201,15 @@ other_apps = yes        # osu!, Spotify and other apps' music in the music list
 - Desktop icons are hidden. The files are still in `~/Desktop`.
 - The built-in track plays once, the first time you log in.
 - The login screen stays as it is, because changing it needs root. The lock screen gets the artwork.
-- A monitor you add later starts with the normal desktop. Right-click it, *Configure Desktop and Wallpaper*, and set *Layout* to *Plectrum Stage*.
+- So that a screen you plug in later gets the stage too, Plasma is told the global theme is *Plectrum*. Only the name is set, nothing of the theme is applied, and *Undo* puts the old name back.
 - It stops drawing behind a maximised window and lets the sound card sleep when nothing plays.
 - While the volume meters are on screen, KDE's own volume popup is switched off, so the number does not show twice. It comes back a moment after you stop scrolling. The volume keys keep KDE's popup.
 - The *music* meter changes the volume of the player that is playing, if it lets other apps do that (Plectrum's own player, Spotify and most others do). Otherwise it shows a dash.
 - The player card's numbers are kept in `~/.local/state/plectrum/stats.json`, on this computer only. Delete the file to start again at level 1. The time counts only while the screen is unlocked.
+- The leaderboard learns which app is in front from KWin: only the app's name (its `.desktop` file), never a window title. The seconds per app and day are kept in `~/.local/state/plectrum/apps.json`, on this computer only, for 60 days. Delete the file to start again. Nothing counts while the screen is locked.
 - Songs from a beatmap start at the preview point only when you pick them in the music list. When one song follows another, it plays from the start.
 - The tray icons are an icon theme called *Plectrum*. It has only those icons and takes everything else from the icon theme you had before.
-- Updating from an older Plectrum swaps the panel's clock for the new one and adds the search button, once. `--keep-panel` leaves the panel alone.
+- Updating from an older Plectrum swaps the panel's clock for the new one and adds the search button, once. `--keep-panel` leaves the panel alone. Updating also puts the stage on screens that had the normal desktop, once.
 - `--taps` installs a locked-down system service. It tells your session that a key was pressed and whether it was space, Enter or Backspace, never which letter. It is silent on the lock screen, and nothing is stored.
 
 ## Undo
@@ -182,7 +218,7 @@ other_apps = yes        # osu!, Spotify and other apps' music in the music list
 plectrum uninstall
 ```
 
-This puts back every setting, your panel and your desktop, your icon theme, your file manager and Alt+Space, and deletes Plectrum's files and the skins you added. It takes its lines out of `kitty.conf` and `.zshrc` and gives you your old shell back. The packages stay.
+This puts back every setting, your panel and your desktop, your icon theme, your file manager and Alt+Space, and deletes Plectrum's files and the skins you added. It takes its lines out of `kitty.conf` and `.zshrc` and gives you your old shell back. The packages and osu!lazer stay.
 
 ## Licence
 

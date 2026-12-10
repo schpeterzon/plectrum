@@ -7,6 +7,7 @@ ShaderEffect {
     property real reach: 200
     property real strength: 0.2
     property real cap: 3                    // thickness of the little caps that hang at each bar's peak
+    property real line: 0                   // 1: a row standing on a line, centre its middle and radius half its length
     property var colours: ["#ffffff"]
     property color c0: colours[0]
     property color c1: colours[1 % colours.length]

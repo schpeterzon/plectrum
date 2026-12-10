@@ -106,6 +106,7 @@ class Jukebox:
         self.mpv = None
         self.status, self.track, self.shuffle = "Stopped", None, True
         self.history, self.future, self.broken = [], [], 0
+        self.lined = []                 # shuffle's next picks, made early so a second screen can show what comes next
         self.lock = threading.RLock()
         self.available = shutil.which("mpv") is not None
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -154,11 +155,39 @@ class Jukebox:
             self.history = (self.history + [self.track])[-200:]
         if self.future:
             return self.play(self.future.pop())
+        paths = {t["path"] for t in q}
+        while self.lined:
+            t = self.lined.pop(0)
+            if t["path"] in paths:
+                return self.play(t)
         if self.shuffle and len(q) > 2:
             recent = {t["path"] for t in self.history[-min(len(q) // 2, 60):]}
             return self.play(random.choice([t for t in q if t["path"] not in recent] or q))
         at = next((i for i, t in enumerate(q) if self.track and t["path"] == self.track["path"]), -1)
         return self.play(q[(at + 1) % len(q)])
+
+    def upcoming(self, n=4):
+        """The next few songs, as next() will play them. With shuffle on they are picked now and kept."""
+        with self.lock:
+            q = self.queue()
+            if not q:
+                return []
+            paths = {t["path"] for t in q}
+            self.lined = [t for t in self.lined if t["path"] in paths]
+            out = list(reversed(self.future))
+            if self.shuffle and len(q) > 2:
+                seen = {t["path"] for t in self.history[-min(len(q) // 2, 60):]} | ({self.track["path"]} if self.track else set())
+                while len(out) + len(self.lined) < n:
+                    taken = seen | {t["path"] for t in out + self.lined}
+                    pool = [t for t in q if t["path"] not in taken]
+                    if not pool:
+                        break
+                    self.lined.append(random.choice(pool))
+                return (out + self.lined)[:n]
+            self.lined = []
+            at = next((i for i, t in enumerate(q) if self.track and t["path"] == self.track["path"]), -1)
+            out += [q[(at + k) % len(q)] for k in range(1, min(n, len(q)) + 1)]
+            return out[:n]
 
     def prev(self):
         if self.mpv and (self.position() > 4 or not self.history):
