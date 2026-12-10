@@ -89,12 +89,15 @@ Two options and osu!lazer touch the system, and on NixOS those belong in `config
 | **Search** | Alt+Space, or the magnifier in the panel, drops a search bar from the top of the screen. It finds apps, files, settings and sums (type `=12*7`). Enter opens the top result, the arrows pick another, Esc closes it. KDE's own search keeps Alt+F2. |
 | **Clock** | The panel clock has a small clock face and shows how long you have been here. Click it for the time with seconds and a calendar: today is a hit circle, the arrows or the mouse wheel change month, and clicking the month's name comes back to today. |
 | **Panel** | Dark like osu!'s toolbar. An app lights up when you point at it, and the one in front has a line in the accent colour under it. Volume, network, battery, brightness, notifications and the other tray icons are drawn in the same style and take the skin's colours. |
+| **Windows** | They spring up when they open and drop away when they close. Grab one by its title bar and it lifts a little and wobbles as you swing it, then settles back with a small bounce when you let go. Resizing stays steady. |
 | **Files** | Meta+E opens Dolphin, and folders from other apps open in it too. It takes the skin's colours and plays the window sounds. |
 | **Keyboard on the desktop** | Space plays or pauses, Enter opens the menu, Esc goes back. Z, X, C, V and B are previous, play (from the start if it is already playing), pause, stop and next, as in osu!'s menu. |
 
 It follows any player: Spotify, browsers, anything with media controls. With nothing else running it plays your Music folder, and it fades out and pauses as soon as another app starts playing.
 
 ![The search bar and the panel clock's calendar](docs/panel.jpg)
+
+![A window bending as it is dragged across the desktop](docs/wobble.jpg)
 
 ## More than one screen
 
@@ -199,6 +202,7 @@ other_apps = yes        # osu!, Spotify and other apps' music in the music list
 
 - The visualiser and the beat-driven motion follow whatever is playing. Finding the beat takes a few seconds, and music without a steady pulse confuses it.
 - Desktop icons are hidden. The files are still in `~/Desktop`.
+- Windows wobble with KDE's own *Wobbly Windows* effect, set a little springier than KDE's default. Turn it off in System Settings, under *Desktop Effects*. *Undo* puts back what you had.
 - The built-in track plays once, the first time you log in.
 - The login screen stays as it is, because changing it needs root. The lock screen gets the artwork.
 - So that a screen you plug in later gets the stage too, Plasma is told the global theme is *Plectrum*. Only the name is set, nothing of the theme is applied, and *Undo* puts the old name back.

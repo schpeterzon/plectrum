@@ -47,6 +47,38 @@ effects.windowClosed.connect(w => {
         ]
     });
 });
+// Grabbing a window by its title lifts it a little, like picking up a card; letting go drops it back with a bounce.
+// The lift is a few pixels whatever the size, so the spot under the pointer barely moves.
+function settle(w, key) { if (w[key]) { cancel(w[key]); delete w[key]; } }
+function lift(w) {
+    if (!w.move || !ours(w))
+        return;
+    if (w.plectrumIn) { settle(w, "plectrumIn"); roles(w, null); }
+    settle(w, "plectrumDrop");
+    w.plectrumLift = 1 + Math.min(0.025, 14 / Math.max(w.width, w.height, 1));
+    w.plectrumHold = set({
+        window: w, duration: animationTime(150), curve: QEasingCurve.OutCubic,
+        animations: [{ type: Effect.Scale, to: w.plectrumLift }]
+    });
+}
+function drop(w) {
+    if (!w.plectrumHold)
+        return;
+    settle(w, "plectrumHold");
+    w.plectrumDrop = animate({
+        window: w, duration: animationTime(320), curve: QEasingCurve.OutBack,
+        animations: [{ type: Effect.Scale, from: w.plectrumLift, to: 1 }]
+    });
+}
+function hook(w) {
+    if (w.plectrumHooked || !w.windowStartUserMovedResized)     // older KWin: no lift, everything else still works
+        return;
+    w.plectrumHooked = true;
+    w.windowStartUserMovedResized.connect(() => lift(w));
+    w.windowFinishUserMovedResized.connect(() => drop(w));
+}
+effects.stackingOrder.forEach(hook);
+effects.windowAdded.connect(hook);
 effects.windowDataChanged.connect((w, role) => {
     const key = role === Effect.WindowAddedGrabRole ? "plectrumIn" : role === Effect.WindowClosedGrabRole ? "plectrumOut" : "";
     if (key && w[key] && effect.isGrabbed(w, role)) { cancel(w[key]); delete w[key]; roles(w, null); }

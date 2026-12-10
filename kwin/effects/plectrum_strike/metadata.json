@@ -3,7 +3,7 @@
     "KPlugin": {
         "Authors": [{ "Name": "Plectrum" }],
         "Category": "Appearance",
-        "Description": "Windows spring open and drop away when closed",
+        "Description": "Windows spring open, lift when you grab them and drop away when closed",
         "EnabledByDefault": false,
         "Id": "plectrum_strike",
         "License": "GPL-2.0-or-later",

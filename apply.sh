@@ -103,10 +103,16 @@ setk plasma_workspace.notifyrc "[Event/exitkde]" Action ""
 setk kwinrc "[Plugins]" plectrum_strikeEnabled true
 setk kwinrc "[Plugins]" plectrum_eventsEnabled true
 for e in scale glide fade; do setk kwinrc "[Plugins]" ${e}Enabled false; done
+# wobbly windows, tuned like osu!'s elastic menus: a quick springy jiggle while you drag that settles fast,
+# a finer mesh so the bend stays smooth, and no wobble while resizing (the far edge flapping looks like lag)
+setk kwinrc "[Plugins]" wobblywindowsEnabled true
+for kv in Stiffness=12 Drag=82 MoveFactor=14 XTesselation=30 YTesselation=30 MoveWobble=true ResizeWobble=false; do
+    setk kwinrc "[Effect-wobblywindows]" "${kv%%=*}" "${kv#*=}"
+done
 kwin_call /Scripting org.kde.kwin.Scripting unloadScript s plectrum_events     # an update brings a new one: load it again
 refresh
 for e in scale glide fade; do kwin_call /Effects org.kde.kwin.Effects unloadEffect s $e; done
-kwin_call /Effects org.kde.kwin.Effects loadEffect s plectrum_strike
+for e in plectrum_strike wobblywindows; do kwin_call /Effects org.kde.kwin.Effects loadEffect s $e; kwin_call /Effects org.kde.kwin.Effects reconfigureEffect s $e; done
 
 # Alt+Space opens Plectrum's search bar: KRunner keeps Alt+F2 and the Search key
 [ "$(python3 "$HOME_P/band/keys.py" take 2>/dev/null)" = taken ] && : >"$HOME_P/took-alt-space"
