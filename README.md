@@ -63,16 +63,22 @@ Two options touch the system, and on NixOS those belong in `configuration.nix`:
 | **The circle** | Click it to open the menu. Drag it and it springs back. While music plays, bars in the skin's colours dance around it, it gives a little on every beat, triangles fly off, and the edges of the screen flash once a bar. |
 | **Player card** | Top left, as in osu!'s menu: your picture and name, the time you have spent at this desktop, the songs you played and a level that grows with that time (level 2 after half an hour, 3 after two hours, 5 after eight). Under it: how many songs you have, and how long Plasma has been running. Click it to change your picture and name. |
 | **Menu** | apps, files, web, music, leave and settings. The keys 1–6 pick them too. |
-| **Meta key** | The app launcher. Type to search, use the arrows or the mouse, and press Enter. Tab switches category, F2 picks something at random, and right-click shows an app's actions. A row under the pointer slides out, lights up and clicks, like a song in osu!. |
-| **Music** | Your songs as a list, with their covers and tabs for where they come from (see [Music from other apps](#music-from-other-apps)). Click a song to play it. Tab switches source, F2 picks one at random. A song from an osu! beatmap shows what osu!'s song select shows: its background behind the list (and on the desktop while it plays), who mapped it, its tempo, its hardest difficulty and that difficulty's circle size, HP drain, accuracy and approach rate. It starts playing at the beatmap's preview point. |
+| **Meta key** | The app launcher. Type to search, use the arrows or the mouse, and press Enter. Tab switches category, F2 picks something at random, and right-click shows what you can do with an app: its own actions and recent files, Pin to Task Manager and Edit Application…. Drag the scroll bar at the right edge to move through a long list. A row under the pointer slides out, lights up and clicks, like a song in osu!. |
+| **Music** | Your songs as a list, with their covers and tabs for where they come from (see [Music from other apps](#music-from-other-apps)). Click a song to play it. Tab switches source, F2 picks one at random. A scroll bar at the right edge shows where you are in a long list: drag it, or click along it to jump there. A song from an osu! beatmap shows what osu!'s song select shows: its background behind the list (and on the desktop while it plays), who mapped it, its tempo, its hardest difficulty and that difficulty's circle size, HP drain, accuracy and approach rate. It starts playing at the beatmap's preview point. |
 | **osu! songs on the desktop** | A song from a beatmap beats to the map's own timing, not a guess. In its kiai time the circle flashes on every beat, throws triangles, the triangles behind it speed up, and the screen's edges flash left and right in turn. |
 | **Leave** | Restart and Shut down only happen if you hold the button. Lock, sleep and log out are below them. However you leave, even from KDE's own menus, a voice says "see you next time!", and it says "welcome back!" when you log in. |
 | **Now playing** | The song at the top right. Point at it and buttons drop down: previous, play or pause, next and the music list. Click the line under the title to jump in the song. |
 | **Volume** | Scroll anywhere on the desktop and osu!'s volume meters come in from the left. Scroll over *music* or *effects* to change those instead of the speakers, and click the big one to mute. |
 | **Panel player** | Click to open, middle-click to pause, scroll to change song. When more than one app has a song loaded, pick which one it controls at the top. |
+| **Search** | Alt+Space, or the magnifier in the panel, drops a search bar from the top of the screen. It finds apps, files, settings and sums (type `=12*7`). Enter opens the top result, the arrows pick another, Esc closes it. KDE's own search keeps Alt+F2. |
+| **Clock** | The panel clock has a small clock face and shows how long you have been here. Click it for the time with seconds and a calendar: today is a hit circle, the arrows or the mouse wheel change month, and clicking the month's name comes back to today. |
+| **Panel** | Dark like osu!'s toolbar. An app lights up when you point at it, and the one in front has a line in the accent colour under it. Volume, network, battery, brightness, notifications and the other tray icons are drawn in the same style and take the skin's colours. |
+| **Files** | Meta+E opens Dolphin, and folders from other apps open in it too. It takes the skin's colours and plays the window sounds. |
 | **Keyboard on the desktop** | Space plays or pauses, Enter opens the menu, Esc goes back. Z, X, C, V and B are previous, play (from the start if it is already playing), pause, stop and next, as in osu!'s menu. |
 
 It follows any player: Spotify, browsers, anything with media controls. With nothing else running it plays your Music folder, and it fades out and pauses as soon as another app starts playing.
+
+![The search bar and the panel clock's calendar](docs/panel.jpg)
 
 ## Music from other apps
 
@@ -105,7 +111,7 @@ What a skin changes:
 | Combo colours | The accent colour, the menu buttons, the window frames, the panel and the terminal |
 | `hitcircle`, `hitcircleoverlay`, `approachcircle`, number font | The clock circle and its digits |
 | `cursor`, `cursortrail` | The mouse pointer everywhere, and its trail on the desktop |
-| `menu-button-background`, `menu-back`, `selection-*` | The panels and buttons in the launcher and the music list |
+| `menu-button-background`, `menu-back`, `selection-*` | The panels and buttons in the launcher and the music list. osu! paints the song panels pink and blue; here they take the skin's own colours |
 | `pause-*` | The leave screen |
 | Menu, click and hit sounds | The desktop's sounds. If the skin's clicks are silent files, rows in the launcher and the music list still click, with Plectrum's own sound |
 | `welcome`, `seeya` | The voice when you log in and leave |
@@ -118,7 +124,7 @@ What a skin changes:
 
 Konsole and kitty take the colours of your skin, and zsh gets a prompt to match. They change when you change skin, in windows that are already open too.
 
-- **kitty:** the skin's menu background, blurred and dimmed, behind the text. A beam cursor with a trail, and slanted tabs in the accent colour. Your `kitty.conf` stays yours: Plectrum adds one `include` line at the end, so anything you set after it wins.
+- **kitty:** see-through, tinted with the skin's colours, with the desktop blurred behind the text (where KDE's blur effect is on). Ctrl+Shift+A then M or L makes it more or less solid. A beam cursor with a trail, and slanted tabs in the accent colour. Your `kitty.conf` stays yours: Plectrum adds one `include` line at the end, so anything you set after it wins.
 - **zsh:** the first line shows where you are on slanted bars in the menu's colours, with the git branch, the Python venv and the host over ssh. The second is a hit circle in the next combo colour.
 - **Combo:** each command that works is a hit, and the right side shows `300` and your combo. One that fails is a red ✗ and `miss` with the exit code, and the combo breaks. Ctrl+C and Ctrl+Z don't count. A combo of 10 or more snaps when it breaks, and every 50 gets a sound.
 - Commands that take 2 seconds or longer show how long they took.
@@ -166,6 +172,8 @@ other_apps = yes        # osu!, Spotify and other apps' music in the music list
 - The *music* meter changes the volume of the player that is playing, if it lets other apps do that (Plectrum's own player, Spotify and most others do). Otherwise it shows a dash.
 - The player card's numbers are kept in `~/.local/state/plectrum/stats.json`, on this computer only. Delete the file to start again at level 1. The time counts only while the screen is unlocked.
 - Songs from a beatmap start at the preview point only when you pick them in the music list. When one song follows another, it plays from the start.
+- The tray icons are an icon theme called *Plectrum*. It has only those icons and takes everything else from the icon theme you had before.
+- Updating from an older Plectrum swaps the panel's clock for the new one and adds the search button, once. `--keep-panel` leaves the panel alone.
 - `--taps` installs a locked-down system service. It tells your session that a key was pressed and whether it was space, Enter or Backspace, never which letter. It is silent on the lock screen, and nothing is stored.
 
 ## Undo
@@ -174,7 +182,7 @@ other_apps = yes        # osu!, Spotify and other apps' music in the music list
 plectrum uninstall
 ```
 
-This puts back every setting, your panel and your desktop, and deletes Plectrum's files and the skins you added. It takes its lines out of `kitty.conf` and `.zshrc` and gives you your old shell back. The packages stay.
+This puts back every setting, your panel and your desktop, your icon theme, your file manager and Alt+Space, and deletes Plectrum's files and the skins you added. It takes its lines out of `kitty.conf` and `.zshrc` and gives you your old shell back. The packages stay.
 
 ## Licence
 

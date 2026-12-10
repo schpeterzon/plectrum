@@ -40,6 +40,9 @@ fi
 cursor=$(sed -n 's/^kcminputrc\t\[Mouse\]\tcursorTheme\t=//p' "$UNDO" 2>/dev/null)
 [ -n "$cursor" ] || cursor=$(CONF="$CONF/kdedefaults" rawget kcminputrc "[Mouse]" cursorTheme || echo breeze_cursors)
 [ -n "$live" ] && plasma-apply-cursortheme "$cursor" >/dev/null 2>&1
+[ -f "$HOME_P/took-alt-space" ] && python3 "$HOME_P/band/keys.py" give >/dev/null 2>&1
+fm=$(cat "$HOME_P/old-filemanager" 2>/dev/null)
+[ -n "$fm" ] && [ "$fm" != org.kde.dolphin.desktop ] && have xdg-mime && xdg-mime default "$fm" inode/directory
 if [ -f "$UNDO" ]; then
     while IFS=$'\t' read -r file group key was; do
         if [ "$was" = - ]; then unset_key "$file" "$group" "$key"; else write "$file" "$group" "$key" "${was#=}"; fi
@@ -47,6 +50,7 @@ if [ -f "$UNDO" ]; then
 fi
 if [ -n "$live" ]; then
     refresh
+    icons_changed "$(kreadconfig6 --file kdeglobals --group Icons --key Theme --default breeze)"
     for e in plectrum_strike wobblywindows; do [ "$(kreadconfig6 --file kwinrc --group Plugins --key ${e}Enabled --default false)" = true ] || kwin_call /Effects org.kde.kwin.Effects unloadEffect s $e; done
     for e in scale glide fade; do kwin_call /Effects org.kde.kwin.Effects reconfigureEffect s $e; done
     [ "$(kreadconfig6 --file kwinrc --group Plugins --key scaleEnabled --default true)" = true ] && kwin_call /Effects org.kde.kwin.Effects loadEffect s scale
@@ -59,7 +63,7 @@ if [ -f "$HOME_P/views.before" ]; then     # panel size, auto-hide and so on
     { awk -v want=0 "$views" "$CONF/plasmashellrc"; awk -v want=1 "$views" "$HOME_P/views.before"; } >"$HOME_P/views.new" 2>/dev/null && cat "$HOME_P/views.new" >"$CONF/plasmashellrc"
 fi
 rm -rf "$DATA"/plasma/plasmoids/org.plectrum.* "$DATA/plasma/look-and-feel/org.plectrum.desktop" "$DATA/plasma/desktoptheme/plectrum" "$DATA"/aurorae/themes/plectrum-* \
-    "$DATA"/color-schemes/Plectrum*.colors "$DATA"/konsole/Plectrum* "$HOME"/.icons/Plectrum* "$DATA/icons/hicolor/scalable/apps/plectrum.svg" "$DATA/sounds/plectrum" "$DATA/fonts/plectrum" \
+    "$DATA"/color-schemes/Plectrum*.colors "$DATA"/konsole/Plectrum* "$HOME"/.icons/Plectrum* "$DATA/icons/plectrum-panel" "$DATA/icons/hicolor/scalable/apps/plectrum.svg" "$DATA/sounds/plectrum" "$DATA/fonts/plectrum" \
     "$DATA/mime/packages/plectrum-osk.xml" "$DATA/applications/plectrum-skin.desktop" "$DATA/kwin/effects/plectrum_strike" "$DATA/kwin/scripts/plectrum_events" "$CONF/systemd/user/plectrum-band.service" "$CONF/autostart/plectrum-setup.desktop" \
     "$CONF/plectrum" "${XDG_CACHE_HOME:-$HOME/.cache}/plectrum" "${XDG_STATE_HOME:-$HOME/.local/state}/plectrum" "$HOME/.local/bin/plectrum" "$HOME_P"
 fc-cache "$DATA/fonts" >/dev/null 2>&1

@@ -71,6 +71,22 @@ if [ -n "$only" ]; then refresh; exit 0; fi
 # --- style, type, splash, sound
 note plasmarc "[Theme]" name
 plasma-apply-desktoptheme plectrum >/dev/null 2>&1 || write plasmarc "[Theme]" name plectrum
+# the panel's status icons (volume, network, battery...) in osu!'s style; every other icon from the theme you had
+if [ -d "$DATA/icons/plectrum-panel/status" ]; then
+    was=$(kreadconfig6 --file kdeglobals --group Icons --key Theme --default breeze)
+    if [ "$was" = plectrum-panel ]; then was=$(cat "$HOME_P/old-icons" 2>/dev/null || echo breeze); else echo "$was" >"$HOME_P/old-icons"; fi
+    up=$was; for t in breeze hicolor; do case ",$up," in *",$t,"*) ;; *) up="$up,$t" ;; esac; done
+    printf '[Icon Theme]\nName=Plectrum\nComment=osu!-style panel icons, and %s for the rest\nInherits=%s\nFollowsColorScheme=true\nDirectories=status\n\n[status]\nSize=22\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Status\n' \
+        "$was" "$up" >"$DATA/icons/plectrum-panel/index.theme"
+    setk kdeglobals "[Icons]" Theme plectrum-panel
+    icons_changed plectrum-panel
+fi
+# folders open in Dolphin, as KDE means them to
+if have dolphin && have xdg-mime; then
+    fm=$(xdg-mime query default inode/directory 2>/dev/null)
+    [ -f "$HOME_P/old-filemanager" ] || echo "$fm" >"$HOME_P/old-filemanager"
+    [ "$fm" = org.kde.dolphin.desktop ] || xdg-mime default org.kde.dolphin.desktop inode/directory
+fi
 t=",-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
 setk kdeglobals "[General]" font "Quicksand,10.5$t"
 setk kdeglobals "[General]" menuFont "Quicksand,10.5$t"
@@ -91,6 +107,9 @@ refresh
 for e in scale glide fade; do kwin_call /Effects org.kde.kwin.Effects unloadEffect s $e; done
 kwin_call /Effects org.kde.kwin.Effects loadEffect s plectrum_strike
 
+# Alt+Space opens Plectrum's search bar: KRunner keeps Alt+F2 and the Search key
+[ "$(python3 "$HOME_P/band/keys.py" take 2>/dev/null)" = taken ] && : >"$HOME_P/took-alt-space"
+
 # --- the stage and the panel (an update leaves them as you have them)
 [ -f "$HOME_P/layout.before" ] || { cp "$CONF/$LAYOUT" "$HOME_P/layout.before"; cp "$CONF/plasmashellrc" "$HOME_P/views.before"; reset=1; } 2>/dev/null
 if [ -n "$reset" ] && [ -z "$keep" ]; then
@@ -106,13 +125,43 @@ var p = new Panel;
 p.location = "top";
 p.height = 2 * Math.floor(gridUnit * 2.4 / 2);
 p.floating = false;
-["org.plectrum.setlist", "org.kde.plasma.icontasks", "org.kde.plasma.panelspacer", "org.plectrum.strings", "org.kde.plasma.systemtray", "org.kde.plasma.digitalclock"].forEach(function (type) {
+["org.plectrum.setlist", "org.kde.plasma.icontasks", "org.kde.plasma.panelspacer", "org.plectrum.strings", "org.plectrum.finder", "org.kde.plasma.systemtray", "org.plectrum.clock"].forEach(function (type) {
     var w = p.addWidget(type);
     if (type === "org.kde.plasma.icontasks" && pins) { w.currentConfigGroup = ["General"]; w.writeConfig("launchers", pins.split(",")); }
+    if (type === "org.plectrum.finder") w.globalShortcut = "Alt+Space";
 });'
     sleep 2
+    : >"$HOME_P/panel-2"
+fi
+# the clock, calendar and search bar came later: put them into a panel made before them, once.
+# Plasma keeps its own idea of the order while it runs, so the order is written after it stops.
+order=
+if [ ! -f "$HOME_P/panel-2" ] && [ -z "$keep" ]; then
+    order=$(shell_out '
+panels().forEach(function (p) {
+    var ws = p.widgets(), has = {};
+    ws.forEach(function (w) { has[w.type] = w; });
+    if (!has["org.plectrum.setlist"]) return;
+    p.currentConfigGroup = ["General"];
+    var order = String(p.readConfig("AppletOrder", "")).split(";").filter(function (s) { return s !== ""; });
+    if (!order.length) order = ws.map(function (w) { return String(w.id); });
+    if (!has["org.plectrum.clock"] && has["org.kde.plasma.digitalclock"]) {
+        var old = has["org.kde.plasma.digitalclock"], c = p.addWidget("org.plectrum.clock"), i = order.indexOf(String(old.id));
+        if (i >= 0) order[i] = String(c.id); else order.push(String(c.id));
+        old.remove();
+    }
+    if (!has["org.plectrum.finder"]) {
+        var f = p.addWidget("org.plectrum.finder"), t = has["org.kde.plasma.systemtray"], j = t ? order.indexOf(String(t.id)) : -1;
+        f.globalShortcut = "Alt+Space";
+        if (j >= 0) order.splice(j, 0, String(f.id)); else order.push(String(f.id));
+    }
+    print(p.id + "=" + order.join(";") + " ");
+});')
+    sleep 1
+    : >"$HOME_P/panel-2"
 fi
 shell_stop
+for o in $order; do case $o in [0-9]*=[0-9]*) write "$LAYOUT" "[Containments][${o%%=*}][General]" AppletOrder "${o#*=}" ;; esac; done
 rm -rf "$HOME_P/wallpapers" "$HOME_P/finish" "$DATA"/aurorae/themes/plectrum-{sunburst,surf,midnight,bubblegum} "$DATA"/{color-schemes,konsole}/Plectrum{Sunburst,Surf,Midnight,Bubblegum}.*
 # wallpapers get no mouse events, so the stage is a desktop containment: swap it in for the folder view
 if [ -n "$reset" ]; then

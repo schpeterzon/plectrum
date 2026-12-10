@@ -243,6 +243,60 @@ Item {
             }
         }
     }
+    // ---------------------------------------------------------------- the scroll bar, at the right edge as in osu!
+    Item {
+        id: bar
+        readonly property real ratio: Math.min(1, carousel.visibleArea.heightRatio)
+        readonly property real room: track.height - thumb.height
+        readonly property bool busy: grab.pressed || grab.containsMouse || carousel.moving
+        x: page.width - width; y: 186 * page.u
+        width: 30 * page.u; height: page.height - y - 92 * page.u
+        visible: carousel.count > 0 && ratio < 0.999
+        opacity: page.shown ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 300 } }
+        transform: Translate { x: page.shown ? 0 : 60 * page.u; Behavior on x { NumberAnimation { duration: 560; easing.type: Easing.OutExpo } } }
+        // where the list is, from 0 (top) to 1 (bottom); and the other way, for a drag or a click
+        function at() { return Math.max(0, Math.min(1, carousel.visibleArea.yPosition / Math.max(0.001, 1 - carousel.visibleArea.heightRatio))); }
+        function go(f) {
+            carousel.cancelFlick();
+            carousel.contentY = carousel.originY + Math.max(0, Math.min(1, f)) * Math.max(0, carousel.contentHeight - carousel.height);
+        }
+        Rectangle {
+            id: track
+            anchors { right: parent.right; rightMargin: 10 * page.u; top: parent.top; bottom: parent.bottom }
+            width: (bar.busy ? 12 : 8) * page.u; radius: width / 2
+            color: bar.busy ? "#66000000" : "#4d000000"
+            Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
+            Rectangle {
+                id: thumb
+                width: parent.width; radius: width / 2
+                height: Math.max(56 * page.u, track.height * bar.ratio)
+                y: bar.room * bar.at()
+                color: grab.pressed ? page.look.c.accent : "white"
+                border { width: Math.max(1, page.u); color: "#40000000" }     // keeps it apart from a light row behind it
+                opacity: bar.busy ? 1 : 0.75
+                Behavior on opacity { NumberAnimation { duration: 160 } }
+            }
+        }
+        MouseArea {
+            id: grab
+            property real hold: -1      // where on the thumb it was taken; -1 for a click on the track
+            anchors.fill: parent
+            hoverEnabled: true
+            preventStealing: true
+            cursorShape: Qt.PointingHandCursor
+            onPressed: m => {
+                const t = m.y - track.y - thumb.y;
+                hold = t >= 0 && t <= thumb.height ? t : thumb.height / 2;
+                if (bar.room > 0) bar.go((m.y - track.y - hold) / bar.room);
+                carousel.hot = -1;
+                page.link.sound("hover", 2);
+            }
+            onPositionChanged: m => { if (pressed && bar.room > 0) bar.go((m.y - track.y - hold) / bar.room); }
+            onReleased: hold = -1
+            onWheel: w => { carousel.flick(0, w.angleDelta.y * 8); }
+        }
+    }
     Text {
         x: page.width * 0.56; width: page.width * 0.38
         anchors.verticalCenter: parent.verticalCenter

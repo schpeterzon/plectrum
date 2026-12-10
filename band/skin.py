@@ -352,6 +352,21 @@ def palette(hue, accent, combo, grey=False):
             "head": hsl(hue, 0.04 if grey else 0.32, 0.23), "head2": hsl(hue + (0 if grey else 0.06), 0.05 if grey else 0.36, 0.30)}
 
 
+def panel_tints(accent, combo, grey):
+    """osu! paints a skin's song panels pink and its difficulty panels blue. Here they take the skin's colours:
+    songs the accent, difficulties the combo colour furthest from it (or a deeper accent if there is none)."""
+    if grey:
+        return "#a4a4b0", "#6e6e7c"
+    h, s, _ = to_hsl(accent)
+    s = max(s, 0.62)
+    gap = lambda c: min(abs(to_hsl(c)[0] - h), 1 - abs(to_hsl(c)[0] - h)) if vivid(c) > 0.25 else -1
+    far = max(combo, key=gap, default=None)
+    if far and gap(far) > 0.11:
+        h2, s2, _ = to_hsl(far)
+        return hsl(h, s, 0.60), hsl(h2, max(s2, 0.62), 0.48)
+    return hsl(h, s, 0.60), hsl(h, s, 0.40)
+
+
 def menu_colours(combo, accent):
     """Five buttons in the skin's own colours. White text has to stay readable on them, and they must be easy to tell apart."""
     strong = [c for c in dict.fromkeys(combo) if vivid(c) > 0.25 and to_hsl(c)[2] > 0.12]
@@ -438,11 +453,12 @@ def build(skin, out):
             got = (got[0].crop((cols[0], 0, cols[-1] + 1, got[0].height)), got[1]) if cols.size else None
         if got:
             keep(key, *got, cap=2560 if key == "pauseOverlay" else 1600)
-            if key == "panel":          # osu! paints it pink for songs and blue for difficulties; the chosen one keeps its colours
-                pink, blue = tint(got[0], "#eb4999"), tint(got[0], "#0096ec")
-                keep("panelSet", pink, got[1])
-                keep("panelSub", blue, got[1])
-                panels = got[0], pink
+            if key == "panel":          # songs and difficulties in the skin's colours; the chosen one keeps the picture's own
+                first, second = panel_tints(accent, combo, grey)
+                songs, diffs = tint(got[0], first), tint(got[0], second)
+                keep("panelSet", songs, got[1])
+                keep("panelSub", diffs, got[1])
+                panels = got[0], songs
     look["activeText"] = skin.colour("songselectactivetext") or "#000000"
     look["inactiveText"] = skin.colour("songselectinactivetext") or "#ffffff"
     if "panel" in look["images"]:

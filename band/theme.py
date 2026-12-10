@@ -69,8 +69,9 @@ def write(look, cursor, out):
     if "background" not in look["images"]:
         still(c).save(os.path.join(out, "lock.jpg"), quality=92)
     look["lock"] = look["images"].get("background", {}).get("src") or "file://" + os.path.join(out, "lock.jpg")
-    backdrop(look["lock"].removeprefix("file://"), c).save(os.path.join(out, "terminal.png"), optimize=True)
-    put(os.path.join(TERMINAL, "kitty.conf"), kitty(name, c, look["menu"], os.path.join(out, "terminal.png")))
+    put(os.path.join(TERMINAL, "kitty.conf"), kitty(name, c, look["menu"]))
+    if os.path.exists(old := os.path.join(out, "terminal.png")):     # kitty's picture until 2026-12: the desktop shows through now
+        os.remove(old)
     put(os.path.join(TERMINAL, "colours.zsh"), zsh(name, c, look["menu"]))
 
 
@@ -243,24 +244,12 @@ PaddingRight={P}
 
 
 # ------------------------------------------------------------------ lock screen
-def backdrop(src, f, size=(1600, 900)):
-    """The skin's background for the terminal: cropped to fill, blurred like osu!'s song select and dimmed until text reads well on it."""
-    try:
-        im = Image.open(src).convert("RGB")
-    except OSError:
-        im = Image.new("RGB", size, f["b6"])
-    k = max(size[0] / im.width, size[1] / im.height)
-    im = im.resize((max(size[0], round(im.width * k)), max(size[1], round(im.height * k))), Image.LANCZOS)
-    im = im.crop(((im.width - size[0]) // 2, (im.height - size[1]) // 2, (im.width + size[0]) // 2, (im.height + size[1]) // 2))
-    im = im.filter(ImageFilter.GaussianBlur(10))
-    return Image.blend(im, Image.new("RGB", size, ansi(f)[0]), 0.82)
-
-
-def kitty(name, f, menu, picture):
+def kitty(name, f, menu):
     bg, normal, bright = ansi(f)
     accent = f["accent"]
+    tint = mix(bg, accent, 0.14)        # the skin's dark, leaning to its accent; the desktop shows through it, blurred
     lines = [f"# Plectrum: the colours of {name}. Rewritten when the skin changes; put your own settings in kitty.conf.",
-             "foreground #f4f2fa", f"background {bg}", f"background_image {picture}", "background_image_layout cscaled", "background_tint 0",
+             "foreground #f4f2fa", f"background {tint}", "background_opacity 0.8", "background_blur 32", "dynamic_background_opacity yes",
              f"selection_background {mix(accent, bg, 0.45)}", "selection_foreground #ffffff",
              f"cursor {accent}", "cursor_text_color background", "cursor_shape beam", "cursor_blink_interval 0",
              "cursor_trail 3", "cursor_trail_decay 0.08 0.3", "cursor_trail_start_threshold 2",

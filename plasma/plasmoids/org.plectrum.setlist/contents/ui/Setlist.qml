@@ -93,11 +93,16 @@ Item {
         empty: page.searching && !page.finder.querying && !page.pending ? "Nothing called “" + text + "”." : ""
         describe: (m, i) => ({ title: m.display || "", sub: m.description || "", icon: m.decoration, tag: m.group && page.searching ? m.group : "" })
         subsOf: m => {
+            // the app's own actions and recent files first (five at most), then what Plasma offers for every app:
+            // pin to task manager, edit application…; separators and headings left out, and "Add to Desktop",
+            // which does nothing on Plectrum's desktop (it holds no icons)
             if (!m.hasActionList) return [];
-            const out = [];
-            for (const a of m.actionList || [])
-                if (/^_kicker_(jumpListAction|recentDocument)/.test(a.actionId || "") && a.text) out.push({ text: a.text, id: a.actionId, arg: a.actionArgument });
-            return out.slice(0, 5);
+            const own = [], more = [];
+            for (const a of m.actionList || []) {
+                if (!a.actionId || !a.text || a.type === "separator" || a.type === "title" || a.actionId === "addToDesktop") continue;
+                (/^_kicker_(jumpListAction|recentDocument)/.test(a.actionId) ? own : more).push({ text: a.text, id: a.actionId, arg: a.actionArgument });
+            }
+            return own.slice(0, 5).concat(more.slice(0, 4));
         }
         onTyped: {
             const on = text.trim() !== "";

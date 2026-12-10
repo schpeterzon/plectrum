@@ -41,6 +41,7 @@ note() {    # remember the old value, the first time only
 setk() { note "$@"; write "$@"; }
 
 shell_js() { busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$1" >/dev/null 2>&1; }
+shell_out() { busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$1" 2>/dev/null | sed 's/^s "//; s/"$//'; }     # what the script print()s
 shell_stop() {
     if systemctl --user -q is-active plasma-plasmashell.service 2>/dev/null; then systemctl --user stop plasma-plasmashell.service
     else kquitapp6 plasmashell >/dev/null 2>&1; fi
@@ -53,6 +54,12 @@ shell_start() {
     for _ in $(seq 60); do in_plasma && return 0; sleep 0.25; done
 }
 kwin_call() { busctl --user call org.kde.KWin "$@" >/dev/null 2>&1; }
+# tell running apps the icon theme changed (what System Settings does)
+icons_changed() {
+    local c; for c in /usr/lib/plasma-changeicons /usr/libexec/plasma-changeicons /usr/lib/*/libexec/plasma-changeicons "$(command -v plasma-changeicons)"; do [ -x "$c" ] && { "$c" "$1" >/dev/null 2>&1; return; }; done
+    busctl --user emit /KIconLoader org.kde.KIconLoader iconChanged i 0 2>/dev/null
+    busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 4 0 2>/dev/null
+}
 refresh() {
     kwin_call /KWin org.kde.KWin reconfigure
     busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 1 0 2>/dev/null     # fonts

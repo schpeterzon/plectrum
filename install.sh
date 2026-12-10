@@ -120,6 +120,7 @@ put plasma/look-and-feel/org.plectrum.desktop "$DATA/plasma/look-and-feel"
 cp -r plasma/shared "$DATA/plasma/look-and-feel/org.plectrum.desktop/contents/splash/"
 put theme/desktoptheme/plectrum "$DATA/plasma/desktoptheme"
 cp theme/icons/plectrum.svg "$DATA/icons/hicolor/scalable/apps/"
+mkdir -p "$DATA/icons/plectrum-panel"; rm -rf "$DATA/icons/plectrum-panel/status"; cp -r theme/icontheme/status "$DATA/icons/plectrum-panel/"     # apply.sh writes its index.theme
 mkdir -p "$HOME/.icons"; put theme/cursors/Plectrum "$HOME/.icons"     # KDE does not look for pointers in ~/.local/share/icons everywhere
 put theme/sounds/plectrum "$DATA/sounds"
 put kwin/effects/plectrum_strike "$DATA/kwin/effects"; put kwin/scripts/plectrum_events "$DATA/kwin/scripts"

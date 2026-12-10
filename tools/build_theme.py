@@ -107,25 +107,32 @@ def plasma_style():
     bg = 'class="ColorScheme-Background" fill="currentColor" fill-opacity="{}"'
     edge = 'class="ColorScheme-Text" stroke="currentColor" stroke-opacity="0.14"'
 
-    def box(path, r, op, margin, ext, alpha, extra=""):
+    def box(path, r, op, margin, ext, alpha, extra="", sheen=False):
         a, size = frame("", 0, 0, r, 16, bg.format(op), edge)
         b, _ = frame("mask-", 100, 0, r, 16, 'fill="#000"')
         c, defs = shadow(0, 100, ext, alpha)
+        if sheen:       # lighter at the top, like osu!'s toolbar; the middle piece stretches, and the light with it
+            defs += ('<linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.07"/>'
+                     '<stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>')
+            a = re.sub(r'(<g id="center">.*?)</g>', r'\g<1><rect x="0" y="0" width="16" height="16" fill="url(#sheen)"/></g>', a)
         put(base + path, svg(400, 400, a + b + c + hints(200, 0, left=margin, right=margin, top=margin, bottom=margin) + extra, defs))
 
     for pre, op in (("", 0.97), ("solid/", 1), ("translucent/", 0.92)):
         box(pre + "widgets/panel-background.svg", 0, op, 4, 22, 0.42,
-            hints(200, 20, "floating-", left=8, right=8, top=8, bottom=8) + hints(200, 40, "thick-", left=8, right=8, top=8, bottom=8))
+            hints(200, 20, "floating-", left=8, right=8, top=8, bottom=8) + hints(200, 40, "thick-", left=8, right=8, top=8, bottom=8), sheen=True)
         box(pre + "dialogs/background.svg", 14, max(op, 0.95), 6, 34, 0.50)
         box(pre + "widgets/tooltip.svg", 10, max(op, 0.96), 6, 18, 0.36)
     box("widgets/background.svg", 14, 0.90, 10, 26, 0.40)
-    # task buttons: a soft plate, and a bar on the edge for the one in front
+    # task buttons, like the buttons on osu!'s toolbar: nothing until the pointer is on one, then it lights up.
+    # A line under every running app, thicker and in the accent under the one in front.
     out, x = "", 0
-    for state, plate, bar in (("normal", 0.06, 0.0), ("minimized", 0.0, 0.0), ("hover", 0.15, 0.0), ("focus", 0.17, 1.0), ("attention", 0.10, 1.0), ("progress", 0.30, 0.0)):
-        col = "ColorScheme-Highlight" if state in ("focus", "progress") else "ColorScheme-NeutralText" if state == "attention" else "ColorScheme-Text"
-        a, size = frame(state + "-", x, 0, 8, 12, f'class="{"ColorScheme-Text" if state != "progress" else col}" fill="currentColor" fill-opacity="{plate}"')
-        if bar:     # inside the bottom row of pieces, so it keeps its thickness
-            a = re.sub(rf'(<g id="{state}-bottom">.*?)</g>', rf'\1<rect x="{x + 8}" y="24.5" width="12" height="3" class="{col}" fill="currentColor"/></g>', a)
+    for state, plate, line, thick, col in (("normal", 0, 0.38, 2, "Text"), ("minimized", 0, 0.2, 2, "Text"), ("hover", 0.13, 0.6, 2, "Text"),
+                                          ("focus", 0.08, 1, 3, "Highlight"), ("attention", 0.14, 1, 3, "NeutralText"), ("progress", 0.32, 0, 0, "Highlight")):
+        paint = f'class="ColorScheme-{"Highlight" if state == "progress" else "NeutralText" if state == "attention" else "Text"}" fill="currentColor" fill-opacity="{plate}"'
+        a, size = frame(state + "-", x, 0, 4, 12, paint)
+        if line:    # inside the bottom row of pieces, so it keeps its thickness, and right across
+            for piece, x0, x1 in (("bottomleft", x + 1.5, x + 4), ("bottom", x + 4, x + 16), ("bottomright", x + 16, x + 18.5)):
+                a = re.sub(rf'(<g id="{state}-{piece}">.*?)</g>', rf'\g<1><rect x="{x0}" y="{20 - thick}" width="{x1 - x0}" height="{thick}" class="ColorScheme-{col}" fill="currentColor" fill-opacity="{line}"/></g>', a)
         out += a + hints(x, 60, state + "-", left=4, right=4, top=3, bottom=3)
         x += 60
     put(base + "widgets/tasks.svg", svg(400, 120, out))
@@ -315,6 +322,149 @@ def sounds():
 
 
 
+# ------------------------------------------------------------------ panel icons
+# An icon theme with only the panel's status icons in it (volume, network, battery...), drawn like osu!'s toolbar:
+# white shapes with the level in the skin's accent. KDE paints the ColorScheme-* classes in the current colours.
+# apply.sh writes its index.theme, so that every other icon comes from the theme you had.
+ICON_STYLE = ('<style type="text/css" id="current-color-scheme">.ColorScheme-Text{color:#ffffff;}.ColorScheme-Background{color:#24222a;}'
+              '.ColorScheme-Highlight{color:#ff66ab;}.ColorScheme-NeutralText{color:#ffcc22;}.ColorScheme-NegativeText{color:#ff6680;}</style>')
+TEXT, ACCENT, WARN, BAD, BACK = "ColorScheme-Text", "ColorScheme-Highlight", "ColorScheme-NeutralText", "ColorScheme-NegativeText", "ColorScheme-Background"
+
+
+def glyph(name, cx, cy, size, cls=TEXT, opacity=1.0, by="h"):
+    """A Font Awesome shape, `size` px tall (or wide, by="w"), centred on cx, cy."""
+    from glyphs import GLYPHS
+    w, h, d = GLYPHS[name]
+    k = size / (h if by == "h" else w)
+    return (f'<path class="{cls}" fill="currentColor" fill-opacity="{opacity:g}" '
+            f'transform="translate({cx - w * k / 2:.3f} {cy - h * k / 2:.3f}) scale({k:.5f})" d="{d}"/>')
+
+
+def arc(cx, cy, r, a0, a1, cls, opacity=1.0, w=1.9):
+    p = [(cx + r * math.cos(math.radians(a)), cy - r * math.sin(math.radians(a))) for a in (a0, a1)]
+    return (f'<path class="{cls}" fill="none" stroke="currentColor" stroke-opacity="{opacity:g}" stroke-width="{w}" stroke-linecap="round" '
+            f'd="M{p[0][0]:.2f} {p[0][1]:.2f} A{r} {r} 0 0 0 {p[1][0]:.2f} {p[1][1]:.2f}"/>')
+
+
+def slash(cls=BAD):
+    return f'<path class="{cls}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 18L18 4"/>'
+
+
+def corner(kind):
+    """A small mark at the bottom right: a lock, or a ! for a limited connection."""
+    if kind == "locked":
+        return glyph("lock", 17.5, 17.5, 7)
+    if kind == "limited":
+        return glyph("circle-exclamation", 17.5, 17.5, 7, WARN)
+    return ""
+
+
+def speaker(level):
+    """audio-volume-*: the speaker, and up to three waves in the accent."""
+    body = glyph("volume-off", 6.2, 11, 13)
+    if level == "muted":
+        return body + f'<path class="{BAD}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M13.5 8.5l5 5M18.5 8.5l-5 5"/>'
+    lit, cls = {"low": (1, ACCENT), "medium": (2, ACCENT), "high": (3, ACCENT), "high-warning": (3, WARN), "high-danger": (3, BAD)}[level]
+    return body + "".join(arc(9.5, 11, r, -52, 52, cls if i < lit else TEXT, 1 if i < lit else 0.25) for i, r in enumerate((3.4, 6.6, 9.8)))
+
+
+def wifi(bars, mark="", off=False):
+    """network-wireless-*: three arcs over a dot, as many lit (in the accent) as the signal is strong."""
+    out = f'<circle class="{TEXT}" fill="currentColor" fill-opacity="{0.35 if off else 1}" cx="11" cy="17.2" r="1.9"/>'
+    out += "".join(arc(11, 17.2, r, 45, 135, ACCENT if i < bars and not off else TEXT, 1 if i < bars and not off else 0.25, 2.0) for i, r in enumerate((4.6, 8.6, 12.6)))
+    return out + (slash() if off else "") + corner(mark)
+
+
+def battery(level, charging):
+    """battery-*: a battery on its side, filled in the accent (yellow under 20%, red under 10%)."""
+    fill = WARN if level < 20 else ACCENT
+    fill = BAD if level < 10 else fill
+    w = 13.2 * level / 100
+    out = (f'<rect class="{TEXT}" fill="none" stroke="currentColor" stroke-width="1.6" x="2.3" y="6.3" width="15.4" height="9.4" rx="2"/>'
+           f'<rect class="{TEXT}" fill="currentColor" x="18.4" y="9" width="1.8" height="4" rx=".7"/>')
+    if level > 0:
+        out += f'<rect class="{fill}" fill="currentColor" x="3.4" y="7.4" width="{max(w, 1.2):.2f}" height="7.2" rx="1.1"/>'
+    if charging:        # a bolt, with a rim in the panel's colour so it stands apart from the fill
+        out += glyph("bolt", 10, 11, 11.5, BACK).replace('fill="currentColor"', 'fill="currentColor" stroke="currentColor" stroke-width="70" stroke-linejoin="round"', 1)
+        out += glyph("bolt", 10, 11, 11.5, TEXT)
+    return out
+
+
+def tray_icons():
+    d = os.path.join(OUT, "icontheme/status")
+    os.makedirs(d, exist_ok=True)
+    made = {}
+
+    def icon(names, body, small_only=False):
+        first = None
+        for n in names:
+            for name in ((n + "-symbolic",) if small_only else (n, n + "-symbolic")):
+                if name in made:
+                    continue
+                path = os.path.join(d, name + ".svg")
+                if first is None:
+                    with open(path, "w") as f:
+                        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22"><defs>{ICON_STYLE}</defs>{body}</svg>\n')
+                    first = name + ".svg"
+                else:
+                    os.symlink(first, path)
+                made[name] = first
+
+    for level in ("muted", "low", "medium", "high", "high-warning", "high-danger"):
+        icon([f"audio-volume-{level}"], speaker(level))
+    for pct, bars in ((0, 0), (20, 1), (40, 1), (60, 2), (80, 2), (100, 3)):
+        for mark in ("", "locked", "limited"):
+            names = [f"network-wireless-{pct}" + (f"-{mark}" if mark else "")]
+            if not mark:
+                names.append(f"network-wireless-connected-{pct:02d}" if pct == 0 else f"network-wireless-connected-{pct}")
+            icon(names, wifi(bars, mark))
+    icon(["network-wireless", "network-wireless-on", "network-wireless-available", "network-wireless-acquiring"], wifi(3))
+    icon(["network-wireless-disconnected", "network-wireless-off"], wifi(0, off=True))
+    wired = lambda op, cls=TEXT: glyph("network-wired", 11, 11, 17, cls, op, by="w")
+    icon(["network-wired", "network-wired-activated", "network-wired-available"], wired(1))
+    icon(["network-wired-activated-limited"], wired(1) + corner("limited"))
+    icon(["network-wired-activated-locked", "network-vpn"], wired(1) + corner("locked"))
+    icon(["network-wired-disconnected", "network-unavailable", "network-disconnect", "network-offline"], wired(0.35) + slash())
+    icon(["network-flightmode-on", "airplane-mode"], glyph("plane", 11, 11, 16, ACCENT, by="w"))
+    icon(["network-flightmode-off", "airplane-mode-disabled"], glyph("plane", 11, 11, 16, TEXT, 0.6, by="w"))
+    bt = lambda cls, op=1.0: glyph("bluetooth-b", 11, 11, 16, cls, op)
+    icon(["network-bluetooth-activated", "preferences-system-bluetooth-activated", "bluetooth-active"], bt(ACCENT))
+    icon(["network-bluetooth", "preferences-system-bluetooth", "bluetooth"], bt(TEXT))
+    icon(["network-bluetooth-inactive", "preferences-system-bluetooth-inactive", "bluetooth-disabled"], bt(TEXT, 0.4))
+    bell = glyph("bell", 11, 11.5, 16)
+    icon(["notification-inactive", "notifications", "notification-empty"], bell)
+    icon(["notification-active", "notification-new"], bell + f'<circle class="{BACK}" fill="currentColor" cx="16.4" cy="5.4" r="4.6"/><circle class="{ACCENT}" fill="currentColor" cx="16.4" cy="5.4" r="3.4"/>')
+    icon(["notifications-disabled", "notification-disabled"], glyph("bell-slash", 11, 11.5, 16, TEXT, 0.7, by="h"))
+    icon(["klipper"], glyph("clipboard", 11, 11, 16))
+    icon(["device-notifier"], glyph("hard-drive", 11, 11, 15))
+    # the device notifier shows the last disk plugged in; only the panel's (symbolic) versions, so file managers keep theirs
+    icon(["drive-harddisk", "drive-removable-media", "drive-removable-media-usb", "drive-removable-media-usb-pendrive", "media-removable", "media-flash",
+          "media-floppy", "drive-harddisk-usb", "drive-harddisk-solidstate"], glyph("hard-drive", 11, 11, 15), small_only=True)
+    icon(["drive-optical", "media-optical", "media-optical-cd", "media-optical-dvd"], glyph("eject", 11, 11, 15), small_only=True)
+    icon(["media-playback-playing"], glyph("play", 11.6, 11, 13))
+    icon(["media-playback-paused"], glyph("pause", 11, 11, 13))
+    icon(["media-playback-stopped"], glyph("stop", 11, 11, 11))
+    icon(["brightness-high", "video-display-brightness", "brightness", "redshift-status-day"], glyph("sun", 11, 11, 17))
+    icon(["redshift-status-on"], glyph("moon", 11, 11, 15, ACCENT))
+    icon(["redshift-status-off"], glyph("sun", 11, 11, 17, TEXT, 0.5))
+    icon(["speedometer", "battery-profile-balanced"], glyph("gauge-high", 11, 11, 17, by="w"))
+    icon(["battery-profile-performance"], glyph("gauge-high", 11, 11, 17, ACCENT, by="w"))
+    icon(["battery-profile-powersave"], glyph("leaf", 11, 11, 16, by="w"))
+    for level in range(0, 101, 10):
+        for charging in (False, True):
+            base = f"battery-{level:03d}" + ("-charging" if charging else "")
+            names = [base] + [f"{base}-profile-{p}" for p in ("performance", "powersave", "balanced")]
+            if level == 100:
+                names += ["battery-full-charging", "battery-full-charged"] if charging else ["battery-full", "battery-good"]
+            if level == 0 and not charging:
+                names += ["battery-empty", "battery-caution"]
+            if level == 10 and not charging:
+                names += ["battery-low"]
+            icon(names, battery(level, charging))
+    icon(["battery-missing"], battery(0, False).replace(f'class="{TEXT}" fill="none"', f'class="{TEXT}" fill="none" stroke-opacity=".5"', 1) + slash())
+    return len(made)
+
+
 def skin_files():
     put("plectrum-osk.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n  <mime-type type="application/x-osu-skin-archive">\n'
         '    <comment>osu! skin</comment>\n    <sub-class-of type="application/zip"/>\n    <icon name="plectrum"/>\n    <glob pattern="*.osk"/>\n  </mime-type>\n</mime-info>\n')
@@ -328,8 +478,15 @@ def icon():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--panel"]:        # only the Plasma style and the panel icons, without remaking the pointer and sounds
+        for sub in ("desktoptheme", "icontheme"):
+            shutil.rmtree(os.path.join(OUT, sub), ignore_errors=True)
+        plasma_style()
+        print(tray_icons(), "panel icons")
+        sys.exit()
     shutil.rmtree(OUT, ignore_errors=True)
     plasma_style()
+    tray_icons()
     icon()
     skin_files()
     sheet = cursors()

@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "Application Launchers",
+        "Description": "A search bar at the top of the screen, for apps, files, settings and sums (Alt+Space)",
+        "Icon": "plectrum",
+        "Id": "org.plectrum.finder",
+        "License": "MIT",
+        "Name": "Plectrum Search",
+        "Version": "3.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
