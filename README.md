@@ -4,6 +4,8 @@ A KDE Plasma desktop that looks and feels like osu!'s main menu. The clock sits 
 
 ![The desktop](docs/home.jpg)
 
+Got osu! skins? Use them here: see [Skins](#skins).
+
 ## Install
 
 Works on **CachyOS/Arch**, **Fedora** (also the image-based ones: Bazzite, Kinoite, Aurora), **Debian 13** and **NixOS** (see [NixOS](#nixos)), with KDE Plasma 6.3 or newer.
@@ -132,7 +134,13 @@ Plectrum remembers what other apps played in `~/.local/state/plectrum/heard.json
 
 ## Skins
 
-Any osu! skin works. You can pick one in three places:
+Plectrum uses real osu! skins: the same `.osk` files and skin folders that osu! and osu!lazer use, whether you made them, downloaded them or already have them in osu!. Pick one and the whole desktop changes with it: the background, the clock circle and its numbers, the menu colours, the pointer, the panels and the sounds.
+
+![The desktop in its built-in look and in three osu! skins](docs/skins.jpg)
+
+*Tidepool, Ember and Neon Grid are ordinary osu! skins made for this picture, because skins from the community belong to their artists. A skin you download changes the desktop the same way.*
+
+You can pick one in three places:
 
 - **KDE's settings:** right-click the desktop, *Configure Plectrum Stage*, *osu! skin*.
 - **The desktop's own settings:** the gear in the menu.
@@ -161,7 +169,7 @@ What a skin changes:
 
 Konsole and kitty take the colours of your skin, and zsh gets a prompt to match. They change when you change skin, in windows that are already open too.
 
-- **kitty:** see-through, tinted with the skin's colours, with the desktop blurred behind the text (where KDE's blur effect is on). Ctrl+Shift+A then M or L makes it more or less solid. A beam cursor with a trail, and slanted tabs in the accent colour. Your `kitty.conf` stays yours: Plectrum adds one `include` line at the end, so anything you set after it wins.
+- **kitty:** see-through, tinted with the skin's colours. Ctrl+Shift+A then M or L makes that window more or less solid. To keep a level, put `background_opacity 0.5` (0 is clear, 1 is solid) at the end of your `kitty.conf`, and `background_blur 32` if you like frosted glass. A beam cursor with a trail, and slanted tabs in the accent colour. Your `kitty.conf` stays yours: Plectrum adds one `include` line at the end, so anything you set after it wins.
 - **zsh:** the first line shows where you are on slanted bars in the menu's colours, with the git branch, the Python venv and the host over ssh. The second is a hit circle in the next combo colour.
 - **Combo:** each command that works is a hit, and the right side shows `300` and your combo. One that fails is a red ✗ and `miss` with the exit code, and the combo breaks. Ctrl+C and Ctrl+Z don't count. A combo of 10 or more snaps when it breaks, and every 50 gets a sound.
 - Commands that take 2 seconds or longer show how long they took.

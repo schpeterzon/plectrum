@@ -247,9 +247,9 @@ PaddingRight={P}
 def kitty(name, f, menu):
     bg, normal, bright = ansi(f)
     accent = f["accent"]
-    tint = mix(bg, accent, 0.14)        # the skin's dark, leaning to its accent; the desktop shows through it, blurred
+    tint = mix(bg, accent, 0.14)        # the skin's dark, leaning to its accent; the desktop shows through it. No blur: KWin's is so strong that the window looks solid
     lines = [f"# Plectrum: the colours of {name}. Rewritten when the skin changes; put your own settings in kitty.conf.",
-             "foreground #f4f2fa", f"background {tint}", "background_opacity 0.8", "background_blur 32", "dynamic_background_opacity yes",
+             "foreground #f4f2fa", f"background {tint}", "background_opacity 0.7", "background_blur 0", "dynamic_background_opacity yes",
              f"selection_background {mix(accent, bg, 0.45)}", "selection_foreground #ffffff",
              f"cursor {accent}", "cursor_text_color background", "cursor_shape beam", "cursor_blink_interval 0",
              "cursor_trail 3", "cursor_trail_decay 0.08 0.3", "cursor_trail_start_threshold 2",

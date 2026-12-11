@@ -45,14 +45,13 @@ mkdir -p "$DATA/konsole"
 printf '[Appearance]\nColorScheme=%s\n\n[General]\nName=Plectrum\nParent=%s\n' "Plectrum$key" "${parent:-FALLBACK/}" >"$DATA/konsole/Plectrum.profile"
 setk konsolerc "[Desktop Entry]" DefaultProfile Plectrum.profile
 # kitty and zsh read the skin's colours from $HOME_P/terminal (band/theme.py writes them); hook them up once
-if have kitty || [ -d "$CONF/kitty" ]; then
-    k="$CONF/kitty/kitty.conf"
-    mkdir -p "$CONF/kitty"
-    [ -e "$k" ] || { : >"$k"; : >"$HOME_P/kitty.made"; }
-    grep -qsxF "include $HOME_P/terminal/kitty.conf" "$k" \
-        || printf '\n%s\ninclude %s\n' "# plectrum: the colours of your osu! skin (plectrum uninstall removes these lines)" "$HOME_P/terminal/kitty.conf" >>"$k"
-    pkill -USR1 -x kitty 2>/dev/null        # open windows read their settings again
-fi
+# (kitty even if it is not here yet, so it looks right when you install it later)
+k="$CONF/kitty/kitty.conf"
+mkdir -p "$CONF/kitty"
+[ -e "$k" ] || { : >"$k"; : >"$HOME_P/kitty.made"; }
+grep -qsxF "include $HOME_P/terminal/kitty.conf" "$k" \
+    || printf '\n%s\ninclude %s\n' "# plectrum: the colours of your osu! skin (plectrum uninstall removes these lines)" "$HOME_P/terminal/kitty.conf" >>"$k"
+pkill -USR1 -x kitty 2>/dev/null        # open windows read their settings again
 z="${ZDOTDIR:-$HOME}/.zshrc"
 if [ -e "$z" ] || [ "$(basename "$(getent passwd "$(id -un)" | cut -d: -f7)")" = zsh ]; then
     if [ ! -e "$z" ]; then
