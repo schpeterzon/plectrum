@@ -11,13 +11,14 @@ KCM.SimpleKCM {
 
     Kirigami.FormLayout {
         QQC2.CheckBox { id: own; Kirigami.FormData.label: "Background:"; text: "Show my own wallpaper" }
-        QQC2.CheckBox { id: trail; Kirigami.FormData.label: "Pointer:"; text: "Draw the skin's trail on the desktop" }
+        QQC2.CheckBox { id: trail; Kirigami.FormData.label: "Pointer:"; text: "A trail on the desktop (its style is in the desktop's settings)" }
         QQC2.CheckBox { id: hour12; Kirigami.FormData.label: "Clock:"; text: "12-hour" }
         QQC2.ComboBox {
             Kirigami.FormData.label: "With more screens, this one shows:"
             textRole: "text"; valueRole: "value"
             model: [{ value: "auto", text: "Pick for me" }, { value: "main", text: "Main menu" }, { value: "songs", text: "Song select" },
-                    { value: "board", text: "Leaderboard" }, { value: "visualiser", text: "Visualiser" }, { value: "calm", text: "Calm" }]
+                    { value: "board", text: "Leaderboard" }, { value: "visualiser", text: "Visualiser" }, { value: "results", text: "Results" },
+                    { value: "clock", text: "Big clock" }, { value: "playing", text: "Now playing" }, { value: "calm", text: "Calm" }]
             currentIndex: Math.max(0, indexOfValue(cfg_role))
             onActivated: cfg_role = currentValue
         }

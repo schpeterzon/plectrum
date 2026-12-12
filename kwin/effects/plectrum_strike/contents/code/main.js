@@ -84,3 +84,30 @@ effects.windowDataChanged.connect((w, role) => {
     if (key && w[key] && effect.isGrabbed(w, role)) { cancel(w[key]); delete w[key]; roles(w, null); }
 });
 effect.animationEnded.connect(w => roles(w, null));
+
+// The Flashlight mod: everything but the window you are using goes dark. (osu!'s Flashlight follows the pointer;
+// a desktop needs to see what it is working on, so here the light is the active window.)
+let flashlight = false;
+const dimTime = animationTime(260), dark = 0.25;
+function lit(w) {
+    return !flashlight || w === effects.activeWindow || !(w.desktopWindow || (ours(w) && !w.deleted));
+}
+function shine(w) {
+    if (lit(w) && w.plectrumDim) {
+        cancel(w.plectrumDim);
+        delete w.plectrumDim;
+        animate({ window: w, duration: dimTime, curve: QEasingCurve.OutCubic, animations: [{ type: Effect.Brightness, from: dark, to: 1 }] });
+    } else if (!lit(w) && !w.plectrumDim) {
+        w.plectrumDim = set({ window: w, duration: dimTime, curve: QEasingCurve.OutCubic, keepAlive: false, animations: [{ type: Effect.Brightness, to: dark }] });
+    }
+}
+function shineAll() { effects.stackingOrder.forEach(shine); }
+function readSettings() {
+    flashlight = effect.readConfig("Flashlight", false) === true || String(effect.readConfig("Flashlight", false)) === "true";
+    shineAll();
+}
+effect.configChanged.connect(readSettings);
+effects.windowActivated.connect(shineAll);
+effects.windowAdded.connect(shine);
+effects.windowClosed.connect(w => { if (w.plectrumDim) { cancel(w.plectrumDim); delete w.plectrumDim; } });
+readSettings();

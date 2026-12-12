@@ -111,8 +111,23 @@ The main screen keeps the circle and the menu. The other screens don't copy it: 
 |---|---|
 | **Song select** | The music list, always open: the song's background, who mapped it, its tempo and difficulty, and the next three songs Plectrum's player will play. Click a song to play it. |
 | **Leaderboard** | The apps you used today, ranked by how long each was the one in front. Each gets a grade, as in osu! (SS for three hours, S for 90 minutes, then A, B, C and D), its share of the day and its combo (the days in a row you used it). Click one to open it. Your player card sits next to it, bigger. |
-| **Visualiser** | The song's background, its name, and the bars in a row along the bottom. In kiai time the screen flashes on the beat. |
+| **Visualiser** | The song's background and its name, with the music drawn in one of six styles (below). In kiai time the screen flashes on the beat. |
+| **Results** | Your day as osu!'s results screen: a grade, your accuracy, best combo, 300s and misses from the terminal (see [Terminal](#terminal)), the time you spent at the desktop and the songs you played. |
+| **Big clock** | The time and the date, large, in a ring that fills up over the hour. |
+| **Now playing** | The song's picture, its name and tempo, where it is, and buttons to go back, pause and skip. |
 | **Calm** | Only the triangles, or the skin's background. |
+
+![The visualiser's six styles: bars, a ring round the song's picture, a waveform, a kiai fountain, mania lanes and judgements](docs/visualiser.jpg)
+
+Right-click a screen and pick *Customise this screen…* to change it without leaving the desktop:
+
+- **Style:** bars (as many as you like, as tall as you like, from the bottom or mirrored round the middle), a ring round the song's picture, a waveform, a kiai fountain of triangles, mania lanes (4K or 7K) with notes falling on the beat, or judgements: every beat scored 300, 100, 50 or miss, with a combo, accuracy and a grade. A beat as loud as the song's usual beats is a 300.
+- **Colours:** the skin's combo colours, the accent colour, or colours taken from the song's picture.
+- **Strength:** calm, normal or wild. **Background dim** and **background blur** behind it.
+- **Skin on this screen:** a different skin for this screen alone. It brings its background and colours; windows, the pointer and the sounds keep the desktop's skin.
+- **Move things on this screen:** drag the song's name, the player card, the clock and the other blocks where you want them. *Put back* undoes it.
+
+![Results, the big clock, now playing, and the panel that customises a screen](docs/roles.jpg)
 
 - A screen you plug in later picks for itself: the second one gets the song select, the third the visualiser, the rest stay calm. Each gets a slim panel with its own windows and the clock.
 - The triangles carry on from one screen to the next and move together, and only the outer edges of the whole desktop flash on the beat, not the edges where two screens meet.
@@ -143,10 +158,32 @@ Plectrum uses real osu! skins: the same `.osk` files and skin folders that osu! 
 You can pick one in three places:
 
 - **KDE's settings:** right-click the desktop, *Configure Plectrum Stage*, *osu! skin*.
-- **The desktop's own settings:** the gear in the menu.
+- **The desktop's own settings:** *settings* in the menu, *Skin*.
 - **Files:** double-click an `.osk` file, drop it on the desktop, or run `plectrum skin ~/Downloads/MySkin.osk`.
 
-Skins that osu! already has on this computer (Wine, osu-winello or Lutris) are listed by themselves. To add other folders, put `skins = /path/one; /path/two` in `band.conf`. osu!lazer keeps its skins in a database: export one from lazer's settings to get an `.osk`.
+![The settings: skins, the skin mixer, the pointer and the mods](docs/settings.jpg)
+
+Getting new skins, from the *Skin* tab:
+
+- **File** adds an `.osk` from your disk. **Link** takes the address of an `.osk` (the link of a download button) and downloads it. **Browse** opens osu!'s skinning forum or the osu! wiki in your browser.
+- **New skins find you:** when an `.osk` lands in your Downloads folder, or osu!lazer exports one, a notification asks *Wear it* or *Try it on*. Turn this off under *Desktop*, *Offer new skins*.
+- **Try on:** point at a skin and press *try on* to wear it for 30 seconds. Press *Keep* if you like it; otherwise your skin comes back by itself.
+- **Favourites:** the heart next to a skin. The heart above the list shows only your favourites, and with more than eight skins a search box appears.
+
+Skins that osu! already has on this computer (Wine, osu-winello or Lutris) are listed by themselves. To add other folders, put `skins = /path/one; /path/two` in `band.conf`. osu!lazer keeps its skins in a database: in lazer, *Settings*, *Skin*, *Export* gives an `.osk`, and Plectrum offers it to you.
+
+### Mix skins
+
+The *Mix* tab takes each part from any skin you have: the menu colours, the background, the clock circle, the clock numbers, the pointer, its trail, the hit bursts and grades, the song list, the leave screen, the sounds and the mod icons. A part you pick from another skin is pinned: it stays when you change skin. *Unpin all* goes back to wearing one skin.
+
+- **Loadouts** save the skin you wear with your mix and your sounds under a name, and *Wear* puts it all back on in one go.
+- **Save as .osk** (or *.osk* next to a loadout) writes your mix as an ordinary osu! skin in your Downloads folder, to use in osu! or to share. It holds only pictures and sounds from the skins you mixed, so the same rules apply to sharing it as to sharing those skins.
+
+### Sounds and the pointer
+
+- **Sound** tab: for every event (pointing at things, choosing, going back, a window opening, logging in and the rest) pick the skin's sound, Plectrum's own, silence, or any sound in the skin. The play button plays it.
+- **Pointer** tab: its size, whether the skin's pointer turns, and the skin's middle dot. On the desktop the pointer leaves a trail (the skin's own, smoke, a comet, the combo colours, or none, as long or short as you like), and a click shows a ring, the skin's 300, its lighting, or nothing.
+- **Desktop** tab: an accent colour of your own instead of the skin's, and the panel as *slim*, *floating* or a taller *toolbar*.
 
 What a skin changes:
 
@@ -162,6 +199,26 @@ What a skin changes:
 | `welcome`, `seeya` | The voice when you log in and leave |
 
 `plectrum skin random` picks one for you, and `plectrum skin default` goes back to the built-in look. `plectrum skins` lists what you have. Plectrum ships no osu! artwork, so the built-in look is its own.
+
+## Mods
+
+osu!'s mods, for the desktop, in the *Mods* tab. Wear as many as you like; their badges sit at the top of the main screen. Easy and Hard Rock, and Nightcore and Daycore, cannot go together.
+
+| Mod | On the desktop |
+|---|---|
+| **EZ** Easy | Bigger text and pointer, slower animations |
+| **HR** Hard Rock | More contrast in the colours, and no see-through windows |
+| **HD** Hidden | The panels hide until you touch the screen's edge |
+| **FL** Flashlight | Every window but the one you are using dims |
+| **DT** Double Time | Animations run twice as fast |
+| **NC** Nightcore | Plectrum's player plays 1.5× as fast, and higher |
+| **DC** Daycore | Plectrum's player plays at 0.75×, and lower |
+| **RX** Relax | No desktop sounds, and calmer motion on the desktop |
+| **AP** Autopilot | A new skin by itself: every login, every day (from your favourites if you like), or one skin by day and another by night |
+
+- Flashlight dims whole windows; it does not follow the pointer with a circle as osu!'s does.
+- Nightcore and Daycore change only Plectrum's own player. Spotify, browsers and other players play as they always do.
+- Taking a mod off puts back exactly what it changed.
 
 ## Terminal
 
@@ -186,7 +243,7 @@ zsh-syntax-highlighting and zsh-autosuggestions get the skin's colours too, if t
 
 ## Change things
 
-- **Desktop:** right-click it, *Configure Plectrum Stage*, *Stage*. You can show your own wallpaper, turn off the pointer trail or use a 12-hour clock. The settings in the menu do the same and set the sound volume.
+- **Desktop:** *settings* in the menu has six tabs: *Skin*, *Mix*, *Pointer*, *Mods*, *Sound* and *Desktop* (see [Skins](#skins) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
 - **osu!lazer:** `plectrum osu` installs it or brings it up to date (see [Install](#install)).
 - **Sounds:** `plectrum mute`, `plectrum unmute`, `plectrum volume 40` (if your shell cannot find `plectrum`, it is in `~/.local/bin`)
 - **The rest** goes in `~/.config/plectrum/band.conf`. Run `systemctl --user restart plectrum-band` afterwards.
@@ -204,7 +261,23 @@ music_volume = 80       # Plectrum's own player; the music meter changes it too
 tap_sounds = yes        # with --taps: no keeps only the counter
 shell_sounds = yes      # the zsh prompt's combo sounds
 other_apps = yes        # osu!, Spotify and other apps' music in the music list
+accent = 66ccff         # your own accent colour, without the # (band.conf reads # as a comment)
+cursor_size = 0         # 24, 32, 48, 64 or 96; 0 leaves KDE's size
+cursor_spin = skin      # skin, spin or still
+cursor_middle = yes     # the skin's cursormiddle on top of its pointer
+trail = skin            # on the desktop: skin, smoke, comet, combo or off
+trail_length = 5        # 1 to 10
+clicks = ring           # ring, hit, light or off
+mods = HD, FL           # any of EZ HR HD FL DT NC DC RX AP
+autopilot = daily       # login, daily or daynight
+day_skin =              # with daynight: pick both in the Mods tab
+night_skin =
+favourites_only = no    # Autopilot picks only from your favourites
+panel = slim            # slim, floating or toolbar
+watch_downloads = yes   # offer skins that land in Downloads or come from osu!lazer
 ```
+
+The settings in the menu write these for you. Which part comes from which skin, your loadouts, favourites and sound picks are kept in `~/.config/plectrum/skins.json`.
 
 ## Good to know
 
@@ -222,6 +295,9 @@ other_apps = yes        # osu!, Spotify and other apps' music in the music list
 - Songs from a beatmap start at the preview point only when you pick them in the music list. When one song follows another, it plays from the start.
 - The tray icons are an icon theme called *Plectrum*. It has only those icons and takes everything else from the icon theme you had before.
 - Updating from an older Plectrum swaps the panel's clock for the new one and adds the search button, once. `--keep-panel` leaves the panel alone. Updating also puts the stage on screens that had the normal desktop, once.
+- Offering new skins means looking at the names of new `.osk` files in your Downloads folder and osu!lazer's exports folder. Nothing else in those folders is read, and nothing leaves the computer.
+- *Link* downloads only the address you give it, with a plain request that says nothing about you, and keeps the file only if it is an osu! skin.
+- The *Results* screen and the terminal's combo count only in zsh with Plectrum's prompt. The numbers stay in `~/.local/state/plectrum/stats.json`.
 - `--taps` installs a locked-down system service. It tells your session that a key was pressed and whether it was space, Enter or Backspace, never which letter. It is silent on the lock screen, and nothing is stored.
 
 ## Undo

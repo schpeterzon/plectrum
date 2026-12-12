@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What plectrum_strike reads with effect.readConfig, from kwinrc [Effect-plectrum_strike] (KWin adds the group): the Flashlight mod, which the settings panel turns on through apply.sh. -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="">
+    <entry name="Flashlight" type="Bool"><default>false</default></entry>
+  </group>
+</kcfg>

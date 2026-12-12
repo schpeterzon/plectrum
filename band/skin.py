@@ -3,14 +3,17 @@
 
     skin.py list            every skin we can find, as JSON
     skin.py add FILE...     copy .osk files into the collection, print their ids
-    skin.py use ID|FILE     build the look and make it the current one
+    skin.py use ID|FILE     build the look and make it the current one (with the parts you mixed in from other skins)
+    skin.py fetch URL       download an .osk into the collection, print its card as JSON
+    skin.py export NAME DIR write the current mix as an .osk that osu! can use too, print its path
+    skin.py screen ID       a look for one screen only (pictures and colours), as JSON
+    skin.py samples         the sounds in the skin the desktop's sounds come from, as JSON
 
 Skins come from strangers on the internet. Pictures are decoded and saved again, sounds are decoded to
 plain samples, nothing else leaves the archive, and no path inside it is ever used as a file name.
 """
 import colorsys
 import configparser
-import glob
 import hashlib
 import io
 import json
@@ -25,7 +28,7 @@ import wave
 import zipfile
 
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops
 
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -342,12 +345,17 @@ def main_colour(im):
     return hexa(best[1])
 
 
-def palette(hue, accent, combo, grey=False):
-    """The way osu! does it: every surface is one hue at 10 % saturation, only the lightness changes."""
+def palette(hue, accent, combo, grey=False, hard=False):
+    """The way osu! does it: every surface is one hue at 10 % saturation, only the lightness changes.
+    hard (the Hard Rock mod): darker surfaces, brighter quiet text and a stronger accent, for more contrast."""
     s = 0.02 if grey else 0.10
     text = "#ffffff"
-    return {"h": hue, "accent": accent, "combo": combo, "text": text, "dim": hsl(hue, 0.02 if grey else 0.25, 0.74),
-            "b6": hsl(hue, s, 0.10), "b5": hsl(hue, s, 0.15), "b4": hsl(hue, s, 0.20), "b3": hsl(hue, s, 0.26), "b2": hsl(hue, s, 0.33),
+    L = (0.05, 0.08, 0.12, 0.18, 0.26) if hard else (0.10, 0.15, 0.20, 0.26, 0.33)
+    if hard and not grey:
+        h, sa, la = to_hsl(accent)
+        accent = hsl(h, max(sa, 0.85), max(la, 0.62))
+    return {"h": hue, "accent": accent, "combo": combo, "text": text, "dim": hsl(hue, 0.02 if grey else 0.25, 0.88 if hard else 0.74),
+            "b6": hsl(hue, s, L[0]), "b5": hsl(hue, s, L[1]), "b4": hsl(hue, s, L[2]), "b3": hsl(hue, s, L[3]), "b2": hsl(hue, s, L[4]),
             "deep": hsl(hue, 0.05 if grey else 0.50, 0.17), "mid": hsl(hue + (0 if grey else 0.03), 0.06 if grey else 0.48, 0.32), "warm": hsl(hue + (0 if grey else 0.10), 0.08 if grey else 0.46, 0.40),
             "head": hsl(hue, 0.04 if grey else 0.32, 0.23), "head2": hsl(hue + (0 if grey else 0.06), 0.05 if grey else 0.36, 0.30)}
 
@@ -386,11 +394,40 @@ def menu_colours(combo, accent):
     return out
 
 
-def build(skin, out):
-    """Write everything the widgets and the daemon need into `out`; return the look."""
+# The parts of the desktop a skin dresses. The mixer can take each one from a different skin.
+PARTS = {
+    "colours": "Menu colours", "background": "Background", "circle": "Clock circle", "numbers": "Clock numbers",
+    "pointer": "Pointer", "trail": "Pointer trail and smoke", "hits": "Hit bursts and grades", "songlist": "Song list",
+    "leave": "Leave screen", "sounds": "Sounds", "mods": "Mod icons",
+}
+# pictures the widgets use, by the part they belong to: (key, the skin's name, may it have frames)
+PICTURES = {
+    "trail": [("trail", "cursortrail", 0), ("smoke", "cursor-smoke", 0)],
+    "hits": [("hit300", "hit300", 1), ("hit100", "hit100", 1), ("hit50", "hit50", 1), ("hit0", "hit0", 1), ("lighting", "lighting", 0), ("star", "star2", 0),
+             *((f"rank{g}", f"ranking-{n}", 0) for g, n in (("SS", "x"), ("SSH", "xh"), ("S", "s"), ("SH", "sh"), ("A", "a"), ("B", "b"), ("C", "c"), ("D", "d")))],
+    "songlist": [("panel", "menu-button-background", 0), ("back", "menu-back", 1), ("random", "selection-random", 0), ("randomOver", "selection-random-over", 0),
+                 ("mods", "selection-mods", 0), ("modsOver", "selection-mods-over", 0), ("options", "selection-options", 0), ("optionsOver", "selection-options-over", 0)],
+    "leave": [("pauseStay", "pause-continue", 0), ("pauseRetry", "pause-retry", 0), ("pauseQuit", "pause-back", 0), ("pauseOverlay", "pause-overlay", 0)],
+    # the desktop's mods, by osu!'s names for them
+    "mods": [(f"mod{k}", f"selection-mod-{n}", 0) for k, n in (("HD", "hidden"), ("FL", "flashlight"), ("NC", "nightcore"), ("DC", "halftime"), ("RX", "relax"),
+                                                             ("HR", "hardrock"), ("EZ", "easy"), ("DT", "doubletime"), ("AP", "relax2"))],
+}
+
+
+def build(skin, out, parts=None, opts=None, light=False):
+    """Write everything the widgets and the daemon need into `out`; return the look.
+    parts: part -> the Skin it comes from instead (None: Plectrum's own). opts: accent, sounds, spin, middle, hard.
+    light: pictures and colours only (a skin for one screen), no sounds and no pointer."""
     os.makedirs(out)
-    ask = combos(skin) if skin else []
-    look = {"name": skin.name if skin else "Triangles", "author": skin.author if skin else "", "custom": bool(skin), "images": {}}
+    parts, opts = parts or {}, opts or {}
+
+    def sk(part):
+        return parts[part] if part in parts else skin
+    col, bgs = sk("colours"), sk("background")
+    ask = combos(col) if col else []
+    look = {"name": skin.name if skin else "Triangles", "author": skin.author if skin else "", "images": {},
+            "custom": any(s is not None for s in [skin, *parts.values()]),
+            "mix": {k: (s.name if s else "Plectrum") for k, s in parts.items()}}
 
     def keep(key, im, scale=1, cap=1600, jpg=False):
         if im.width > cap or im.height > cap:
@@ -401,15 +438,15 @@ def build(skin, out):
         look["images"][key] = {"src": "file://" + f, "w": round(im.width / scale, 2), "h": round(im.height / scale, 2)}
 
     back = None
-    if skin:
-        back = skin.image("menu-background")
+    if bgs:
+        back = bgs.image("menu-background")
         if back and back[0].getchannel("A").getextrema()[0] > 200 and min(back[0].size) >= 300:
             keep("background", back[0], 1, 3840, jpg=True)
         else:
             back = None
     accent = next((c for c in ask if vivid(c) > 0.28), None) or (main_colour(back[0]) if back else None)
     grey = False
-    if skin:
+    if col or back:
         if accent is None or vivid(accent) < 0.12:
             accent, grey = "#d8d8e0", not ask or all(vivid(c) < 0.12 for c in ask)
         h, s, l = to_hsl(accent)
@@ -418,66 +455,85 @@ def build(skin, out):
         hue = to_hsl(base if vivid(base) > 0.10 else accent)[0]
     else:
         accent, hue = COMBO[0], 255 / 360
-    combo = ask or COMBO
-    look["colours"] = palette(hue, accent, combo, grey)
-    look["menu"] = menu_colours(ask or [accent], accent) if skin else MENU
-    if not skin:
-        look["images"] = {}
-        np.savez(os.path.join(out, "sounds.npz"))
-        return look
+    own = opts.get("accent")
+    if own and re.fullmatch(r"#[0-9a-fA-F]{6}", own):        # the colour you picked, over the skin's
+        accent, grey = own.lower(), False
+        if not back:
+            hue = to_hsl(own)[0]
+    combo = ask or ([own.lower()] + [c for c in COMBO[1:] if c != own.lower()] if own and re.fullmatch(r"#[0-9a-fA-F]{6}", own) else COMBO)
+    look["colours"] = palette(hue, accent, combo, grey, opts.get("hard", False))
+    look["menu"] = menu_colours(ask or [accent], accent) if col or own else MENU
+    look["hard"] = bool(opts.get("hard"))
 
-    hc = hit_circle(skin, combo[0])
+    cs = sk("circle")
+    hc = hit_circle(cs, combo[0]) if cs else None
     if hc:
         look["circle"] = round(hc[2] / 118, 4)          # osu! draws a 118 px circle on a 128 px picture
         keep("circle", hc[0]), keep("overlay", hc[1])
-        look["overlayAbove"] = skin.flag("general", "hitcircleoverlayabovenumber", True) and skin.flag("general", "hitcircleoverlayabovenumer", True)
-    fonts = skin.ini.get("fonts", {})
-    font = digits(skin, fonts.get("hitcircleprefix") or "default") or digits(skin, fonts.get("scoreprefix") or "score")
-    if font:
-        for i, im in enumerate(font):
+        look["overlayAbove"] = cs.flag("general", "hitcircleoverlayabovenumber", True) and cs.flag("general", "hitcircleoverlayabovenumer", True)
+    if cs:
+        ap = cs.image("approachcircle")
+        if ap:
+            keep("approach", tint(ap[0], combo[0]), ap[1])
+        elif ap is False:
+            look["noApproach"] = True
+    ns = sk("numbers")
+    if ns:
+        fonts = ns.ini.get("fonts", {})
+        font = digits(ns, fonts.get("hitcircleprefix") or "default") or digits(ns, fonts.get("scoreprefix") or "score")
+        for i, im in enumerate(font or []):
             keep(f"digit{i}", im)
-    ap = skin.image("approachcircle")
-    if ap:
-        keep("approach", tint(ap[0], combo[0]), ap[1])
-    elif ap is False:
-        look["noApproach"] = True
-    for key, name, frames in (
-            ("trail", "cursortrail", 0), ("hit300", "hit300", 1), ("hit100", "hit100", 1), ("hit50", "hit50", 1),
-            ("panel", "menu-button-background", 0), ("back", "menu-back", 1),
-            ("random", "selection-random", 0), ("randomOver", "selection-random-over", 0), ("mods", "selection-mods", 0), ("modsOver", "selection-mods-over", 0),
-            ("options", "selection-options", 0), ("optionsOver", "selection-options-over", 0),
-            ("pauseStay", "pause-continue", 0), ("pauseRetry", "pause-retry", 0), ("pauseQuit", "pause-back", 0), ("pauseOverlay", "pause-overlay", 0)):
-        got = skin.image(name, frames)
-        if got and key == "panel":     # the text goes where the art starts, so drop empty columns at the sides
-            cols = np.nonzero(np.asarray(got[0].getchannel("A")).max(0) > 8)[0]
-            got = (got[0].crop((cols[0], 0, cols[-1] + 1, got[0].height)), got[1]) if cols.size else None
-        if got:
-            keep(key, *got, cap=2560 if key == "pauseOverlay" else 1600)
-            if key == "panel":          # songs and difficulties in the skin's colours; the chosen one keeps the picture's own
-                first, second = panel_tints(accent, combo, grey)
-                songs, diffs = tint(got[0], first), tint(got[0], second)
-                keep("panelSet", songs, got[1])
-                keep("panelSub", diffs, got[1])
-                panels = got[0], songs
-    look["activeText"] = skin.colour("songselectactivetext") or "#000000"
-    look["inactiveText"] = skin.colour("songselectinactivetext") or "#ffffff"
-    if "panel" in look["images"]:
+    panels = None
+    for part, pics in PICTURES.items():
+        ps = sk(part)
+        if not ps or (light and part == "mods"):
+            continue
+        for key, name, frames in pics:
+            got = ps.image(name, frames)
+            if got and key == "panel":     # the text goes where the art starts, so drop empty columns at the sides
+                cols = np.nonzero(np.asarray(got[0].getchannel("A")).max(0) > 8)[0]
+                got = (got[0].crop((cols[0], 0, cols[-1] + 1, got[0].height)), got[1]) if cols.size else None
+            if got:
+                keep(key, *got, cap=2560 if key == "pauseOverlay" else 1600)
+                if key == "panel":          # songs and difficulties in the skin's colours; the chosen one keeps the picture's own
+                    first, second = panel_tints(accent, combo, grey)
+                    songs, diffs = tint(got[0], first), tint(got[0], second)
+                    keep("panelSet", songs, got[1])
+                    keep("panelSub", diffs, got[1])
+                    panels = got[0], songs
+    ls = sk("songlist")
+    look["activeText"] = (ls.colour("songselectactivetext") if ls else None) or "#000000"
+    look["inactiveText"] = (ls.colour("songselectinactivetext") if ls else None) or "#ffffff"
+    if panels:
         look["activeText"] = readable(look["activeText"], panels[0])
         look["inactiveText"] = readable(look["inactiveText"], panels[1])
+    if light:
+        return look
 
+    ss, picks = sk("sounds"), opts.get("sounds") or {}
     sounds, done = {}, {}
     for event, names in SOUNDS.items():
-        for n in names:
+        pick = picks.get(event, "")
+        if pick == "plectrum":
+            continue
+        if pick == "silent":
+            sounds[event] = np.zeros((0, 2), np.int16)
+            continue
+        if not ss:
+            continue
+        for n in ([pick[2:]] if pick.startswith("s:") else names):
             if n not in done:
-                done[n] = skin.sample(n)
-            if done[n] is not None and not (event in AUDIBLE and not len(done[n])):
+                done[n] = ss.sample(n)
+            if done[n] is not None and not (event in AUDIBLE and not len(done[n]) and not pick):
                 sounds[event] = (done[n] * 32767).clip(-32768, 32767).astype(np.int16)
                 break
     np.savez(os.path.join(out, "sounds.npz"), **sounds)
     look["sounds"] = len(sounds)
-    cur, mid = skin.image("cursor"), skin.image("cursormiddle")
+    ps = sk("pointer")
+    cur = ps.image("cursor") if ps else None
     if cur:
-        centre = skin.flag("general", "cursorcentre", True)
+        mid = ps.image("cursormiddle") if opts.get("middle", True) else None
+        centre = ps.flag("general", "cursorcentre", True)
         if mid:
             k = max(cur[1], mid[1])
             w, h = (max(int(a / cur[1] * k), int(b / mid[1] * k)) for a, b in zip(cur[0].size, mid[0].size))
@@ -486,7 +542,8 @@ def build(skin, out):
                 p = p.resize((round(p.width / q * k), round(p.height / q * k)), Image.LANCZOS) if q != k else p
                 im.alpha_composite(p, ((w - p.width) // 2, (h - p.height) // 2) if centre else (0, 0))
             cur = (im, k)
-        look["_cursor"] = (cur[0], centre, skin.flag("general", "cursorrotate", True))
+        spin = {"spin": True, "still": False}.get(opts.get("spin"), ps.flag("general", "cursorrotate", True))
+        look["_cursor"] = (cur[0], centre, spin)
     return look
 
 
@@ -561,7 +618,7 @@ def listing():
     return [{"id": "default", "name": "Triangles", "author": "Plectrum", "combo": COMBO, "thumb": ""}] + sorted(got, key=lambda c: c["name"].lower())
 
 
-def add(path):
+def add(path, name=None):
     """Copy an .osk into the collection. Raises ValueError with something a person can read."""
     try:
         s = Skin(path)
@@ -572,7 +629,7 @@ def add(path):
     if os.path.isdir(path):
         return os.path.realpath(path)
     os.makedirs(SKINS, exist_ok=True)
-    name = re.sub(r"\.osk$|\.zip$", "", os.path.basename(path), flags=re.I).lstrip(".") or "skin"
+    name = re.sub(r"[\x00-\x1f/\\]", "", re.sub(r"\.osk$|\.zip$", "", name or os.path.basename(path), flags=re.I)).strip().lstrip(".")[:120] or "skin"
     to = os.path.join(SKINS, name + ".osk")
     if os.path.realpath(path) != os.path.realpath(to):
         shutil.copyfile(path, to)
@@ -587,6 +644,67 @@ def current():
         return None
 
 
+PREFS = os.path.join(CONF, "plectrum", "skins.json")       # the mix, the sound for each event, loadouts and favourites
+SCREENS = os.path.join(os.path.dirname(CACHE), "screens")   # looks for a single screen
+
+
+def prefs():
+    try:
+        with open(PREFS) as f:
+            p = json.load(f)
+        return p if isinstance(p, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_prefs(p):
+    os.makedirs(os.path.dirname(PREFS), exist_ok=True)
+    with open(PREFS + ".new", "w") as f:
+        json.dump(p, f, indent=1, ensure_ascii=False)
+    os.replace(PREFS + ".new", PREFS)
+
+
+def options():
+    """What band.conf and the mix say about building a look."""
+    cp = configparser.ConfigParser(inline_comment_prefixes=("#",))
+    try:
+        cp.read(os.path.join(CONF, "plectrum", "band.conf"))
+    except configparser.Error:
+        pass
+
+    def get(k, d=""):
+        try:
+            return cp.get("band", k, fallback=d).strip()
+        except configparser.Error:
+            return d
+    mods = {m.strip().upper() for m in get("mods").split(",") if m.strip()}
+    picks = prefs().get("sounds")
+    accent = get("accent").lstrip("#")         # kept without its #, which band.conf would take for a comment
+    return {"accent": "#" + accent if re.fullmatch(r"[0-9a-fA-F]{6}", accent) else "", "spin": get("cursor_spin", "skin"), "middle": get("cursor_middle", "yes").lower() not in ("no", "off", "false", "0"),
+            "hard": "HR" in mods, "sounds": {str(k): str(v) for k, v in picks.items()} if isinstance(picks, dict) else {}}
+
+
+def mixed(have):
+    """part -> path of the skin it comes from (None: Plectrum's own), for the parts you took from other skins."""
+    ids = prefs().get("parts")
+    out = {}
+    for part, sid in (ids.items() if isinstance(ids, dict) else []):
+        if part in PARTS and (sid == "default" or sid in have):
+            out[part] = None if sid == "default" else have[sid]
+    return out
+
+
+class Opener:
+    """Each skin read once, however many parts it gives."""
+    def __init__(self):
+        self.done = {}
+
+    def __call__(self, path):
+        if path and path not in self.done:
+            self.done[path] = Skin(path)
+        return self.done.get(path)
+
+
 def use(what):
     import theme
     path = None
@@ -594,11 +712,12 @@ def use(what):
         import random
         now = (current() or {}).get("id")
         what = random.choice([i for i in ["default", *collection()] if i != now] or ["default"])
+    have = collection()
     if what != "default":
-        have = collection()
         path = have.get(what) or next((p for p in have.values() if os.path.basename(p).lower().removesuffix(".osk") == what.lower()), None)
         if not path and os.path.exists(what):
             path = add(what)
+            have = collection()
         if not path:
             named = [c["id"] for c in listing() if c["name"].lower() == what.lower()]
             if not named:
@@ -612,8 +731,9 @@ def use(what):
     os.makedirs(LOOKS, exist_ok=True)
     out = os.path.join(LOOKS, key)
     try:
-        look = build(Skin(path) if path else None, out)
-        look.update(id=sid, key=key, dir=out)
+        opened, mix = Opener(), mixed(have)
+        look = build(opened(path), out, {k: opened(v) for k, v in mix.items()}, options())
+        look.update(id=sid, key=key, dir=out, parts={k: (hashlib.sha1(v.encode("utf-8", "surrogateescape")).hexdigest()[:10] if v else "default") for k, v in mix.items()})
         theme.write(look, look.pop("_cursor", None), out)
     except Exception:
         theme.remove(key)
@@ -629,6 +749,157 @@ def use(what):
     return look
 
 
+def screen_look(sid):
+    """The pictures and colours of one skin, for a screen that wears a different skin from the rest of the desktop."""
+    path = collection().get(sid)
+    if not path:
+        raise ValueError("That skin is gone")
+    stamp = f"{sid}-{int(os.path.getmtime(path))}"
+    out = os.path.join(SCREENS, stamp)
+    try:
+        with open(out + ".json") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    os.makedirs(SCREENS, exist_ok=True)
+    old = sorted((e for e in os.scandir(SCREENS) if e.name.endswith(".json")), key=lambda e: e.stat().st_mtime)
+    for e in old[:-24]:                                 # keep the last couple of dozen
+        shutil.rmtree(e.path[:-5], ignore_errors=True)
+        os.remove(e.path)
+    shutil.rmtree(out, ignore_errors=True)
+    look = build(Skin(path), out, light=True)
+    look.update(id=sid, key="screen-" + stamp, dir=out)
+    with open(out + ".json", "w") as f:
+        json.dump(look, f)
+    return look
+
+
+def fetch(url):
+    """Download an .osk from a link into the collection; return its card."""
+    import urllib.request
+    from urllib.parse import unquote, urlparse
+    url = url.strip()
+    u = urlparse(url)
+    if u.scheme not in ("http", "https") or not u.netloc:
+        raise ValueError("That is not a web link")
+    os.makedirs(SKINS, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(suffix=".part", prefix=".", dir=SKINS)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Plectrum/1 (skin installer)", "Accept": "*/*"})
+        with urllib.request.urlopen(req, timeout=30) as r, os.fdopen(fd, "wb") as f:
+            m = re.search(r"filename\*?=(?:UTF-8'')?\"?([^\";]+)", r.headers.get("Content-Disposition", ""), re.I)
+            name = unquote(m.group(1)) if m else unquote(os.path.basename(urlparse(r.geturl()).path))
+            got = 0
+            while chunk := r.read(1 << 16):
+                got += len(chunk)
+                if got > 200 << 20:
+                    raise ValueError("That file is too big to be a skin")
+                f.write(chunk)
+        with open(tmp, "rb") as f:
+            if f.read(2) != b"PK":
+                raise ValueError("That link does not give an osu! skin (.osk). Try the link of the download button itself.")
+        dest = add(tmp, name if re.search(r"\.(osk|zip)$", name, re.I) else (name or "skin") + ".osk")
+    except OSError as e:
+        raise ValueError(f"The download did not work: {getattr(e, 'reason', None) or e}") from e
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    sid = hashlib.sha1(dest.encode("utf-8", "surrogateescape")).hexdigest()[:10]
+    return card(sid, dest)
+
+
+def sound_skin():
+    """The skin the desktop's sounds come from: the one mixed in for sounds, else the one you wear."""
+    have = collection()
+    mix = mixed(have)
+    if "sounds" in mix:
+        return Skin(mix["sounds"]) if mix["sounds"] else None
+    sid = (current() or {}).get("id")
+    return Skin(have[sid]) if sid in have else None
+
+
+def samples():
+    s = sound_skin()
+    if not s:
+        return []
+    return sorted({k.rsplit(".", 1)[0] for k in s.files if "/" not in k and re.fullmatch(r"[a-z0-9_\-]+\.(wav|ogg|mp3)", k)})[:400]
+
+
+# what an export copies for each part, by file name without @2x and extension
+EXPORT = {
+    "background": r"menu-background", "circle": r"hitcircle|hitcircleoverlay(-\d+)?|approachcircle", "pointer": r"cursor|cursormiddle",
+    "trail": r"cursortrail|cursor-smoke", "hits": r"hit(300|100|50|0)(-\d+)?|lighting|star2|ranking-(x|xh|s|sh|a|b|c|d)",
+    "songlist": r"menu-button-background|menu-back(-\d+)?|selection-(random|mods|options)(-over)?", "leave": r"pause-(continue|retry|back|overlay)",
+    "mods": r"selection-mod-[a-z0-9]+",
+}
+
+
+def export(name, folder):
+    """The skin you wear, with the parts mixed in, as one .osk file that osu! and osu!lazer can use too."""
+    have, cur = collection(), current() or {}
+    opened = Opener()
+    base = opened(have.get(cur.get("id")))
+    parts = {k: opened(v) for k, v in mixed(have).items()}
+
+    def sk(part):
+        return parts[part] if part in parts else base
+    files = {}
+    for part, pat in EXPORT.items():
+        sp = sk(part)
+        if sp:
+            rx = re.compile(f"(?:{pat})(@2x)?\\.(png|jpg|jpeg)")
+            for k in sp.files:
+                if "/" not in k and rx.fullmatch(k) and (data := sp.read(k)) is not None:
+                    files[k] = data
+    ns, overlap = sk("numbers"), None
+    if ns:
+        fonts = ns.ini.get("fonts", {})
+        for prefix in (fonts.get("hitcircleprefix") or "default", fonts.get("scoreprefix") or "score"):
+            prefix = prefix.replace("\\", "/").lower()
+            got = {}
+            for d in range(10):
+                for ext in ("@2x.png", ".png"):
+                    if (data := ns.read(f"{prefix}-{d}{ext}")) is not None:
+                        got[f"default-{d}{ext}"] = data
+            if len({n.split("-")[1][0] for n in got}) == 10:
+                files.update(got)
+                overlap = fonts.get("hitcircleoverlap")
+                break
+    ss = sk("sounds")
+    if ss:
+        for k in ss.files:
+            if "/" not in k and re.fullmatch(r"[a-z0-9_\-]+\.(wav|ogg|mp3)", k) and (data := ss.read(k)) is not None:
+                files[k] = data
+    if sum(map(len, files.values())) > 300 << 20:
+        raise ValueError("That mix is too big to export")
+    title = re.sub(r"[^\w .,()&+'!-]", "", name).strip()[:60] or "Plectrum mix"
+    ini = ["[General]", f"Name: {title}", "Author: Plectrum mix", "Version: latest"]
+    if (ps := sk("pointer")):
+        ini += [f"CursorCentre: {int(ps.flag('general', 'cursorcentre', True))}", f"CursorRotate: {int(ps.flag('general', 'cursorrotate', True))}"]
+    if (cs := sk("circle")):
+        ini.append(f"HitCircleOverlayAboveNumber: {int(cs.flag('general', 'hitcircleoverlayabovenumber', True))}")
+    ini += ["", "[Colours]"]
+    col = sk("colours")
+    for i, c in enumerate(combos(col) if col else COMBO, 1):
+        ini.append(f"Combo{i}: " + ",".join(map(str, rgb(c))))
+    ls = sk("songlist")
+    for key, label in (("songselectactivetext", "SongSelectActiveText"), ("songselectinactivetext", "SongSelectInactiveText")):
+        if ls and (c := ls.colour(key)):
+            ini.append(f"{label}: " + ",".join(map(str, rgb(c))))
+    ini += ["", "[Fonts]", "HitCirclePrefix: default"] + ([f"HitCircleOverlap: {int(overlap)}"] if overlap and overlap.lstrip("-").isdigit() else [])
+    os.makedirs(folder, exist_ok=True)
+    to = os.path.join(folder, title + ".osk")
+    n = 2
+    while os.path.exists(to):
+        to, n = os.path.join(folder, f"{title} ({n}).osk"), n + 1
+    with zipfile.ZipFile(to + ".part", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("skin.ini", "\n".join(ini) + "\n")
+        for k, data in sorted(files.items()):
+            z.writestr(k, data, compress_type=zipfile.ZIP_STORED if k.endswith((".png", ".jpg", ".jpeg", ".ogg", ".mp3")) else zipfile.ZIP_DEFLATED)
+    os.replace(to + ".part", to)
+    return to
+
+
 if __name__ == "__main__":
     do, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
     try:
@@ -639,6 +910,14 @@ if __name__ == "__main__":
                 print(hashlib.sha1(add(a).encode("utf-8", "surrogateescape")).hexdigest()[:10])
         elif do == "use" and args:
             print(use(args[0])["key"])
+        elif do == "fetch" and args:
+            print(json.dumps(fetch(args[0]), ensure_ascii=False))
+        elif do == "export" and len(args) == 2:
+            print(export(*args))
+        elif do == "screen" and args:
+            print(json.dumps(screen_look(args[0]), ensure_ascii=False))
+        elif do == "samples":
+            print(json.dumps(samples()))
         else:
             sys.exit(__doc__)
     except ValueError as e:

@@ -2,13 +2,76 @@
 # Switches the running Plasma session over to Plectrum. install.sh runs this for you.
 #   apply.sh [--skin NAME|FILE] [--keep-panel] [--reset-layout]
 # With --skin it only changes the skin. --cursor-only goes back to the settings about the pointer.
+# --prefs only does what the desktop's settings panel asks of KDE: pointer size, panel style and the mods.
 set -uo pipefail
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 keep= reset= only= skin=
 while [ $# -gt 0 ]; do
-    case $1 in --skin) skin=${2:-}; only=1; shift ;; --keep-panel) keep=1 ;; --reset-layout) reset=1 ;; --cursor-only) only=cursor ;; *) die "Unknown option: $1" ;; esac; shift
+    case $1 in --skin) skin=${2:-}; only=1; shift ;; --keep-panel) keep=1 ;; --reset-layout) reset=1 ;; --cursor-only) only=cursor ;; --prefs) only=prefs ;; *) die "Unknown option: $1" ;; esac; shift
 done
 in_plasma || die "Run this inside a Plasma session."
+
+# --- what the settings panel asks of KDE (band.conf): runs after a full apply too
+prefs() {
+    local mods size base t big small anim
+    mods=",$(conf mods | tr -d ' ' | tr '[:lower:]' '[:upper:]'),"
+    on() { case $mods in *",$1,"*) return 0 ;; esac; return 1; }
+    # the pointer: your size, one step bigger with Easy
+    size=$(conf cursor_size 0); case $size in 24|32|48|64|96) ;; *) size= ;; esac
+    if [ -n "$size" ] || on EZ; then
+        base=${size:-$(awk -F'\t' '$1=="kcminputrc" && $2=="[Mouse]" && $3=="cursorSize" {sub(/^=/, "", $4); print $4; exit}' "$UNDO" 2>/dev/null)}
+        case $base in ""|-) base=$(rawget kcminputrc "[Mouse]" cursorSize || echo 24) ;; esac
+        if on EZ; then case $base in 24) base=32 ;; 32) base=48 ;; 48) base=64 ;; 64) base=96 ;; *) base=$((base * 3 / 2)) ;; esac; fi
+        setk kcminputrc "[Mouse]" cursorSize "$base"
+    else
+        restore kcminputrc "[Mouse]" cursorSize
+    fi
+    plasma-apply-cursortheme "$(kreadconfig6 --file kcminputrc --group Mouse --key cursorTheme --default Plectrum)" >/dev/null 2>&1
+    # animations: Easy slows them, Double Time speeds them up
+    anim=; on EZ && anim=1.6; on DT && anim=0.5; on EZ && on DT && anim=0.8
+    if [ -n "$anim" ]; then setk kdeglobals "[KDE]" AnimationDurationFactor "$anim"; else restore kdeglobals "[KDE]" AnimationDurationFactor; fi
+    # type: bigger with Easy
+    t=",-1,5,500,0,0,0,0,0,0,0,0,0,0,1" big=10.5 small=8.5
+    on EZ && big=12.5 small=10.5
+    setk kdeglobals "[General]" font "Quicksand,$big$t"
+    setk kdeglobals "[General]" menuFont "Quicksand,$big$t"
+    setk kdeglobals "[General]" toolBarFont "Quicksand,$big$t"
+    setk kdeglobals "[General]" smallestReadableFont "Quicksand,$small$t"
+    setk kdeglobals "[WM]" activeFont "Quicksand,$big,-1,5,700,0,0,0,0,0,0,0,0,0,0,1"
+    # Flashlight: only the window you are using stays lit (the plectrum_strike effect does it)
+    if on FL; then setk kwinrc "[Effect-plectrum_strike]" Flashlight true; else restore kwinrc "[Effect-plectrum_strike]" Flashlight; fi
+    refresh
+    busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 3 0 2>/dev/null       # settings, animation speed among them
+    kwin_call /Effects org.kde.kwin.Effects reconfigureEffect s plectrum_strike
+    # the panels with Plectrum's widgets in them: their style, and Hidden hides them until the pointer touches the edge
+    in_plasma || return 0
+    local remembered
+    remembered=$(shell_out "
+var style = '$(conf panel slim)', hidden = $(on HD && echo true || echo false), before = {};
+'$(cat "$HOME_P/panel-hiding" 2>/dev/null | tr '\n' ' ')'.split(' ').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) before[kv.slice(0, i)] = kv.slice(i + 1); });
+var styled = '$(cat "$HOME_P/panel-style" 2>/dev/null)', out = [];
+panels().forEach(function (p) {
+    var types = p.widgets().map(function (w) { return w.type; });
+    if (!types.some(function (t) { return t.indexOf('org.plectrum.') === 0; })) return;
+    var main = types.indexOf('org.plectrum.setlist') >= 0, id = String(p.id);
+    if (style !== styled) {
+        p.floating = style === 'floating';     // before the height: the other way round, Plasma keeps the floating gap free
+        p.height = 2 * Math.floor(gridUnit * (main ? (style === 'toolbar' ? 3.3 : 2.4) : (style === 'toolbar' ? 2.6 : 1.8)) / 2);
+    }
+    if (hidden) {
+        if (!(id in before)) before[id] = String(p.hiding);
+        p.hiding = 'autohide';
+    } else if (id in before) {
+        p.hiding = before[id];
+        delete before[id];
+    }
+});
+for (var k in before) out.push(k + '=' + before[k]);
+print(out.join(' '));")
+    if [ -n "$remembered" ]; then printf '%s\n' $remembered >"$HOME_P/panel-hiding"; else rm -f "$HOME_P/panel-hiding"; fi
+    conf panel slim >"$HOME_P/panel-style"
+}
+[ "$only" = prefs ] && { prefs; exit 0; }
 rm -f "$CONF/autostart/plectrum-setup.desktop"
 
 # --- build the look (an update keeps the skin you have)
@@ -86,12 +149,6 @@ if have dolphin && have xdg-mime; then
     [ -f "$HOME_P/old-filemanager" ] || echo "$fm" >"$HOME_P/old-filemanager"
     [ "$fm" = org.kde.dolphin.desktop ] || xdg-mime default org.kde.dolphin.desktop inode/directory
 fi
-t=",-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
-setk kdeglobals "[General]" font "Quicksand,10.5$t"
-setk kdeglobals "[General]" menuFont "Quicksand,10.5$t"
-setk kdeglobals "[General]" toolBarFont "Quicksand,10.5$t"
-setk kdeglobals "[General]" smallestReadableFont "Quicksand,8.5$t"
-setk kdeglobals "[WM]" activeFont "Quicksand,10.5,-1,5,700,0,0,0,0,0,0,0,0,0,0,1"
 setk ksplashrc "[KSplash]" Engine KSplashQML
 setk ksplashrc "[KSplash]" Theme org.plectrum.desktop
 setk kdeglobals "[Sounds]" Theme plectrum
@@ -194,3 +251,6 @@ for _ in $(seq 25); do
     [ "$s" = "b true" ] || kwin_call /KWin org.kde.KWin reconfigure
     sleep 1
 done
+
+# the settings panel's share: pointer size, type, panel style and the mods
+prefs

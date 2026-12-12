@@ -71,6 +71,9 @@ _pl_load() {
 }
 
 _pl_sound() { busctl --user call org.plectrum.Band /org/plectrum/Band org.plectrum.Band Sound si $1 0 &>/dev/null &! }
+# the day's hits and misses, for the results screen (Plectrum reads this file)
+typeset -g _pl_log=${XDG_RUNTIME_DIR:-/run/user/$UID}/plectrum/shell
+_pl_note() { [[ -d ${_pl_log:h} ]] && print -r -- "$*" >>$_pl_log 2>/dev/null; }
 _pl_preexec() { _pl_ran=1; _pl_start=$EPOCHREALTIME; }
 
 # judge the command that just finished; this has to run first, while $? is still its exit code
@@ -83,12 +86,14 @@ _pl_status() {
     if (( code == 0 )); then
         (( ++_pl_combo ))
         _pl_judge=great
+        _pl_note h $_pl_combo
         (( _pl_sounds && _pl_combo % 50 == 0 )) && _pl_sound streak
     elif (( code == 130 || code == 148 )); then             # Ctrl+C or Ctrl+Z: you stopped it, that is no miss
         _pl_judge=
     else
         (( _pl_sounds && _pl_combo >= 10 )) && _pl_sound snap
         _pl_combo=0 _pl_judge=miss _pl_code=$code
+        _pl_note m
     fi
     (( ++_pl_turn ))
     return 0

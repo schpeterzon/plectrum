@@ -7,5 +7,17 @@
     <entry name="hour12" type="Bool"><default>false</default></entry>
     <entry name="trail" type="Bool"><default>true</default></entry>
     <entry name="role" type="String"><default>auto</default></entry>
+    <!-- a side screen: the visualiser's style, a skin of its own, where things are -->
+    <entry name="vis" type="String"><default>bars</default></entry>
+    <entry name="visCount" type="Int"><default>200</default></entry>
+    <entry name="visHeight" type="Double"><default>0.42</default></entry>
+    <entry name="visMirror" type="Bool"><default>false</default></entry>
+    <entry name="visColour" type="String"><default>combo</default></entry>
+    <entry name="visStrength" type="String"><default>normal</default></entry>
+    <entry name="visDim" type="Double"><default>0.35</default></entry>
+    <entry name="visBlur" type="Double"><default>0</default></entry>
+    <entry name="maniaKeys" type="Int"><default>4</default></entry>
+    <entry name="screenSkin" type="String"><default></default></entry>
+    <entry name="layout" type="String"><default>{}</default></entry>
   </group>
 </kcfg>

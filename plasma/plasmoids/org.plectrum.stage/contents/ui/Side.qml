@@ -1,10 +1,13 @@
 import QtQuick
+import QtQuick.Effects
 import org.kde.kirigami as Kirigami
 import "shared"
 
 /*
  * A screen other than the main one. The main menu stays on the main screen; this one shows one thing, picked by
- * right-clicking it: osu!'s song select, a leaderboard of the apps you use, the visualiser, or just the triangles.
+ * right-clicking it: osu!'s song select, a leaderboard of the apps you use, the visualiser, the day's results, a big
+ * clock, the song playing, or just the triangles. "Customise this screen…" picks the visualiser's style and a skin for
+ * this screen alone; "Move things on this screen" lets you drag what is on it.
  * The triangles carry on from the screens next to it and move with the main screen's, and the song can be dragged
  * here from the main screen to show it big.
  */
@@ -14,7 +17,33 @@ Item {
     property rect usable: Qt.rect(0, 0, width, height)
     property bool asleep: false
     property bool ownWallpaper: false
-    property string role: "songs"           // songs, board, visualiser, calm
+    property string role: "songs"           // songs, board, visualiser, calm, results, clock, playing
+    property var conf: ({})                 // this screen's settings (the plasmoid's configuration)
+    property var roles: []
+    property bool hour12: false
+    property bool editing: false            // moving things around
+    property bool customising: false        // the panel on the right is out
+    readonly property var layout: { try { return JSON.parse(conf.layout || "{}") || {}; } catch (e) { return {}; } }
+    function place(name, x, y) {
+        const l = Object.assign({}, layout);
+        l[name] = [(x - usable.x) / Math.max(1, usable.width), (y - usable.y) / Math.max(1, usable.height)];
+        conf.layout = JSON.stringify(l);
+    }
+    function customise() { customising = true; editing = false; link.sound("open"); }
+    function arrange() { editing = true; customising = false; link.sound("open"); }
+    // the visualiser, as this screen has it
+    readonly property string vstyle: conf.vis || "bars"
+    readonly property real power: ({ calm: 0.6, normal: 1, wild: 1.6 })[conf.visStrength] || 1
+    readonly property var colours: {
+        const a = String(look.c.accent);
+        if (conf.visColour === "accent") return [a, Qt.lighter(a, 1.35).toString(), look.deepen(a, 0.62).toString(), "#ffffff"];
+        if (conf.visColour === "picture" && np && np.pal && np.pal.length) return np.pal;
+        return look.c.combo;
+    }
+    // a skin for this screen alone (its pictures and colours; band/skin.py builds it)
+    property var screenLook: null
+    readonly property string screenSkin: conf.screenSkin || ""
+    onScreenSkinChanged: { screenLook = null; if (screenSkin) link.send({ c: "screenlook", id: screenSkin }); }
     property string screenName: ""
     property int screenIndex: 1
     property point origin: Qt.point(0, 0)
@@ -35,6 +64,9 @@ Item {
     property real bpm: 0
     property string dimmedBy: ""
     property double movedAt: 0
+    readonly property var lookNow: look
+    readonly property var linkNow: link
+    readonly property QtObject ui: QtObject { readonly property var look: side.lookNow; readonly property var link: side.linkNow; readonly property real u: side.u }    // for the shared buttons
     property point lean: Qt.point(0, 0)
     property point leanTo: Qt.point(0, 0)
 
@@ -44,17 +76,17 @@ Item {
         else if (view === "board") link.send({ c: "board" });
     }
 
-    Look { id: look; skin: link.look }
+    Look { id: look; skin: side.screenSkin && side.screenLook ? side.screenLook : link.look }
     Link {
         id: link
-        frames: !side.asleep && side.visible && side.view !== "calm"
+        frames: !side.asleep && side.visible && ["calm", "board", "results"].indexOf(side.view) < 0
         onFrame: f => {
             const b = f.q ? -1 : f.b / 1000;
             if (b >= 0 && side.beat >= 0 && b < side.beat - 0.5) side.onBeat(f);
             side.beat = b;
             side.kiai = !!f.k;
             if (f.q) return;
-            if (f.m && side.view === "visualiser") bars.feed(f.m);
+            if (f.m && (side.view === "visualiser" || side.view === "playing")) bars.feed(f.m);
             side.pulse = Math.max(side.pulse, f.p / 100);
             side.bpm = f.s;
         }
@@ -65,6 +97,7 @@ Item {
             else if (m.t === "board") { board.rows = m.rows || []; board.total = m.total || 0; }
             else if (m.t === "clock" && m.from !== side.screenName) sync.take(m.v);
             else if (m.t === "song") side.spotlight = m.screen === side.screenName;
+            else if (m.t === "screenlook" && m.id === side.screenSkin) side.screenLook = m.look;
             else if (m.t === "dim") {
                 if (m.on && m.screen !== side.screenName) side.dimmedBy = m.screen || "?";
                 else if (!m.on && (m.screen || "?") === side.dimmedBy) side.dimmedBy = "";
@@ -73,6 +106,7 @@ Item {
         onOnlineChanged: if (online) {
             if (side.screenIndex > 0) send({ c: "panel", screen: side.screenIndex, name: side.screenName });
             side.ask();
+            if (side.screenSkin) send({ c: "screenlook", id: side.screenSkin });
         }
     }
     function onBeat(f) {
@@ -84,6 +118,7 @@ Item {
         if (kiai ? n % 2 === 0 : n === 0) edges.flash(0, amp, length);
         if (kiai ? n % 2 === 1 : n === 0) edges.flash(1, amp, length);
         if (kiai && view === "visualiser") shine.go(amp, length);
+        if (view === "visualiser") { visuals.beat(f, n, length, amp); disc.thump(amp, length); }
     }
 
     // ------------------------------------------------------------------ time, kept with the main screen's
@@ -122,7 +157,7 @@ Item {
             const f = 1 - Math.exp(-dt * 7);
             if (Math.abs(side.lean.x - side.leanTo.x) + Math.abs(side.lean.y - side.leanTo.y) > 0.0005)
                 side.lean = Qt.point(side.lean.x + (side.leanTo.x - side.lean.x) * f, side.lean.y + (side.leanTo.y - side.lean.y) * f);
-            if (!bars.still) bars.step(dt);
+            if (!bars.still) { bars.step(dt); if (side.view === "visualiser") visuals.frame(); }
         }
         function wake() { if (speed < 0.02) speed = 0.02; }
     }
@@ -131,6 +166,8 @@ Item {
     Item {
         anchors.fill: parent
         visible: !side.ownWallpaper
+        layer.enabled: side.view === "visualiser" && (side.conf.visBlur || 0) > 0.01
+        layer.effect: MultiEffect { blurEnabled: true; blur: side.conf.visBlur || 0; blurMax: 64; autoPaddingEnabled: false }
         Field { anchors.fill: parent; visible: !photo.ready && beatmap.cover < 1; look: look; unit: side.u; time: side.time; pulse: side.pulse; origin: side.origin }
         Image {
             id: photo
@@ -148,14 +185,15 @@ Item {
             id: beatmap
             x: photo.x; y: photo.y; width: photo.width; height: photo.height
             source: side.view === "songs" ? (songs.info && songs.info.wide ? songs.info.art : "")
-                  : side.view === "visualiser" && side.np && side.np.wide ? side.np.art : ""
+                  : (side.view === "visualiser" || side.view === "playing") && side.np && side.np.wide ? side.np.art : ""
             duration: 1200
         }
     }
     Rectangle {
         anchors.fill: parent
         color: "#0d0a14"
-        opacity: ({ songs: 0.62, board: 0.55, visualiser: beatmap.ready ? 0.35 : photo.ready || side.ownWallpaper ? 0.15 : 0, calm: photo.ready || side.ownWallpaper ? 0.12 : 0 })[side.view] || 0
+        opacity: ({ songs: 0.62, board: 0.55, visualiser: side.conf.visDim ?? 0.35, calm: photo.ready || side.ownWallpaper ? 0.12 : 0,
+                    results: 0.6, clock: 0.4, playing: 0.55 })[side.view] || 0
         Behavior on opacity { NumberAnimation { duration: 400 } }
     }
     Rectangle {     // kiai: the screen flashes on the beat
@@ -264,12 +302,17 @@ Item {
         function hm(s) { const m = Math.round(s / 60), h = Math.floor(m / 60); return h ? h + "h " + String(m % 60).padStart(2, "0") + "m" : m + "m"; }
         readonly property var tones: ({ SS: "#ffe066", S: "#ffc23d", A: "#8bd93a", B: "#4fb3ff", C: "#c46bff", D: "#ff5a5a" })
 
-        Card {
+        Block {
             id: card
-            x: side.usable.x + 70 * side.u; y: side.usable.y + 70 * side.u
-            look: look; link: link; u: side.u * 1.35
-            shown: board.shown
-            onOpen: link.send({ c: "run", what: "users" })
+            name: "card"; label: "player card"; host: side
+            width: cardInside.width; height: cardInside.height
+            defX: side.usable.x + 70 * side.u; defY: side.usable.y + 70 * side.u
+            Card {
+                id: cardInside
+                look: look; link: link; u: side.u * 1.35
+                shown: board.shown
+                onOpen: link.send({ c: "run", what: "users" })
+            }
         }
         Column {
             x: card.x + 8 * side.u; y: card.y + card.height + 40 * side.u
@@ -392,21 +435,65 @@ Item {
     // ------------------------------------------------------------------ the visualiser
     Bars {
         id: bars
+        readonly property bool round: side.vstyle === "ring"
+        readonly property bool doubled: !round && !!side.conf.visMirror
         anchors.fill: parent
-        line: 1
-        centre: Qt.point(side.usable.x + side.usable.width / 2, side.usable.y + side.usable.height - 24 * side.u)
-        radius: side.usable.width * 0.47
-        reach: side.usable.height * 0.42
+        line: round ? 0 : 1
+        count: round ? 200 : side.conf.visCount || 200
+        mirror: doubled ? 1 : 0
+        centre: round ? Qt.point(disc.x + disc.width / 2, disc.y + disc.height / 2)
+              : Qt.point(side.usable.x + side.usable.width / 2, doubled ? side.usable.y + side.usable.height / 2 : side.usable.y + side.usable.height - 24 * side.u)
+        radius: round ? disc.width / 2 * disc.give * 0.97 : side.usable.width * 0.47
+        reach: round ? disc.width * 0.5 * Math.sqrt(side.power) : side.usable.height * (side.conf.visHeight || 0.42) * (doubled ? 0.5 : 1) * Math.sqrt(side.power)
         cap: Math.max(2, 5 * side.u)
-        colours: look.c.combo
-        strength: 0.5
-        visible: side.view === "visualiser" && !still
+        colours: side.colours
+        strength: (round ? 0.4 : 0.5) * Math.min(1.5, side.power)
+        visible: side.view === "visualiser" && (side.vstyle === "bars" || round) && !still
     }
-    Item {
+    Item {          // the ring style: the song's picture in a circle, with the bars around it
+        id: disc
+        property real give: 1
+        function thump(amp, length) { giveIn.to = 1 - 0.03 * amp * side.power; giveOut.duration = length * 2; giving.restart(); }
+        SequentialAnimation {
+            id: giving
+            NumberAnimation { id: giveIn; target: disc; property: "give"; duration: 60; easing.type: Easing.OutQuad }
+            NumberAnimation { id: giveOut; target: disc; property: "give"; to: 1; easing.type: Easing.OutQuint }
+        }
+        readonly property real d: Math.min(side.usable.width, side.usable.height) * 0.36
+        width: d; height: d
+        x: side.usable.x + (side.usable.width - d) / 2; y: side.usable.y + (side.usable.height - d) / 2
+        visible: side.view === "visualiser" && side.vstyle === "ring"
+        scale: give * (1 + side.pulse * 0.02)
+        Image { id: discArt; anchors.fill: parent; source: side.np && side.np.art ? side.np.art : ""; fillMode: Image.PreserveAspectCrop; asynchronous: true; visible: false; sourceSize: Qt.size(width, height) }
+        Rounded { anchors.fill: parent; source: discArt; radius: width / 2; visible: discArt.status === Image.Ready }
+        Rectangle {
+            anchors.fill: parent; radius: width / 2
+            visible: discArt.status !== Image.Ready
+            color: look.c.b5
+            Glyph { anchors.centerIn: parent; width: parent.width * 0.3; name: "disc"; ink: String(look.c.accent) }
+        }
+        Rectangle { anchors.fill: parent; radius: width / 2; color: "transparent"; border { width: 8 * side.u; color: "white" } opacity: 0.9 }
+    }
+    Visuals {
+        id: visuals
+        anchors.fill: parent
+        visible: side.view === "visualiser" && ["wave", "fountain", "mania", "judge"].indexOf(side.vstyle) >= 0
+        look: look; u: side.u; usable: side.usable
+        style: side.vstyle
+        colours: side.colours
+        power: side.power
+        keys: side.conf.maniaKeys === 7 ? 7 : 4
+        playing: side.playing
+        kiai: side.kiai
+        levels: bars.now
+        song: side.np ? (side.np.title || "") + "\n" + (side.np.artist || "") : ""
+    }
+    Block {
         id: song
-        readonly property bool shown: side.view === "visualiser" && !!side.np
-        x: side.usable.x + 80 * side.u; y: side.usable.y + 80 * side.u
-        width: Math.min(side.usable.width - 160 * side.u, Math.max(name.implicitWidth, by.implicitWidth) + 130 * side.u)
+        name: "song"; label: "song"; host: side
+        readonly property bool shown: side.view === "visualiser" && (!!side.np || side.editing)     // while moving things, even with no song
+        defX: side.usable.x + 80 * side.u; defY: side.usable.y + 80 * side.u
+        width: Math.min(side.usable.width - 160 * side.u, Math.max(songName.implicitWidth, songBy.implicitWidth) + 130 * side.u)
         height: 170 * side.u
         opacity: shown ? 1 : 0
         visible: opacity > 0
@@ -414,8 +501,8 @@ Item {
         Glyph { y: 22 * side.u; width: 64 * side.u; name: side.playing ? "music" : "pause"; ink: String(look.c.accent) }
         Column {
             x: 110 * side.u; width: parent.width - x
-            Text { id: name; width: parent.width; text: side.np ? side.np.title : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 700; pixelSize: 72 * side.u } color: "white"; style: Text.Raised; styleColor: "#70000000" }
-            Text { id: by; width: parent.width; text: side.np ? side.np.artist || side.np.player || "" : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 600; pixelSize: 40 * side.u } color: look.c.dim; style: Text.Raised; styleColor: "#70000000" }
+            Text { id: songName; width: parent.width; text: side.np ? side.np.title : side.editing ? "Song title" : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 700; pixelSize: 72 * side.u } color: "white"; style: Text.Raised; styleColor: "#70000000" }
+            Text { id: songBy; width: parent.width; text: side.np ? side.np.artist || side.np.player || "" : side.editing ? "Artist" : ""; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: look.font; weight: 600; pixelSize: 40 * side.u } color: look.c.dim; style: Text.Raised; styleColor: "#70000000" }
         }
     }
     Text {
@@ -437,11 +524,16 @@ Item {
         Text {
             id: back
             anchors.centerIn: parent
-            text: "back to " + ({ songs: "the song list", board: "the leaderboard", calm: "calm" })[side.role]
+            text: "back to " + ({ songs: "the song list", board: "the leaderboard", calm: "calm", results: "the results", clock: "the clock", playing: "now playing" })[side.role]
             font { family: look.font; weight: 700; pixelSize: 22 * side.u }
             color: "white"
         }
     }
+
+    // ------------------------------------------------------------------ results, a big clock, the song playing
+    Results { anchors.fill: parent; look: look; link: link; host: side; u: side.u; usable: side.usable; shown: side.view === "results" }
+    BigClock { anchors.fill: parent; look: look; host: side; u: side.u; usable: side.usable; shown: side.view === "clock"; hour12: side.hour12; pulse: side.pulse }
+    Playing { anchors.fill: parent; look: look; link: link; host: side; u: side.u; usable: side.usable; shown: side.view === "playing"; pulse: side.pulse; bpm: side.bpm; kiai: side.kiai }
 
     // ------------------------------------------------------------------ the song, dragged here from the main screen
     DropArea {
@@ -458,6 +550,39 @@ Item {
         opacity: drop.containsDrag ? 0.9 : 0
         visible: opacity > 0.01
         Behavior on opacity { NumberAnimation { duration: 160 } }
+    }
+    // ------------------------------------------------------------------ customising this screen
+    Item {          // moving things: a bar at the bottom to finish (the song block starts at the top)
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: side.editing ? side.usable.y + side.usable.height - height - 40 * side.u : side.height + 20
+        Behavior on y { NumberAnimation { duration: 450; easing.type: Easing.OutExpo } }
+        width: editRow.implicitWidth + 60 * side.u; height: 80 * side.u
+        Slant { anchors.fill: parent; radius: 14 * side.u; color: look.c.accent }
+        Slant { x: 8 * side.u; width: parent.width - x; height: parent.height; radius: 14 * side.u; color: look.c.b5 }
+        Row {
+            id: editRow
+            anchors.centerIn: parent
+            spacing: 14 * side.u
+            Glyph { anchors.verticalCenter: parent.verticalCenter; width: 26 * side.u; name: "move"; ink: String(look.c.accent) }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "Drag things where you want them"; font { family: look.font; weight: 700; pixelSize: 24 * side.u } color: "white" }
+            Pill { anchors.verticalCenter: parent.verticalCenter; ui: side.ui; icon: "undo"; text: "Put back"; tone: 1; onClicked: side.conf.layout = "{}" }
+            Pill { anchors.verticalCenter: parent.verticalCenter; ui: side.ui; icon: "check"; text: "Done"; strong: true; onClicked: side.editing = false }
+        }
+    }
+    MouseArea {     // a click beside the panel closes it
+        anchors.fill: parent
+        visible: side.customising
+        onClicked: side.customising = false
+    }
+    ScreenPanel {
+        x: side.customising ? side.usable.x + side.usable.width - width : side.width + 30
+        y: side.usable.y; height: side.usable.height
+        look: look; link: link; conf: side.conf; u: side.u
+        shown: side.customising
+        roles: side.roles.map(r => [r[0], r[1]])
+        role: side.role
+        onClose: { side.customising = false; link.sound("back"); }
+        onMove: side.arrange()
     }
     Rectangle {         // a menu is up on another screen
         anchors.fill: parent

@@ -11,6 +11,8 @@ layout(std140, binding = 0) uniform buf {
     float spin;
     float cap;
     float line;
+    float count;
+    float mirror;
     vec2 centre;
     vec4 c0; vec4 c1; vec4 c2; vec4 c3;
     mat4 a0; mat4 a1; mat4 a2; mat4 a3; mat4 a4; mat4 a5; mat4 a6; mat4 a7; mat4 a8; mat4 a9; mat4 a10; mat4 a11; mat4 a12;

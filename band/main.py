@@ -64,9 +64,39 @@ DEFAULTS = {
     "skin_cursor": "yes",       # let the skin change the pointer too
     "shell_sounds": "yes",      # zsh: combo-break and combo sounds (read by shell/plectrum.zsh)
     "other_apps": "yes",        # the song list also shows osu!'s songs, other music apps' folders, Spotify and what other players played
+    "accent": "",               # rrggbb, without the # (band.conf reads # as a comment): your own accent colour instead of the skin's
+    "cursor_size": "0",         # 24, 32, 48, 64 or 96; 0 leaves KDE's size
+    "cursor_spin": "skin",      # skin, spin or still: whether the skin's pointer turns
+    "cursor_middle": "yes",     # the skin's cursormiddle on top of its cursor
+    "trail": "skin",            # on the desktop: skin, smoke, comet, combo or off
+    "trail_length": "5",        # 1-10
+    "clicks": "ring",           # where you click the desktop: ring, hit (the skin's 300), light or off
+    "mods": "",                 # HD, FL, NC, DC, RX, HR, EZ, DT, AP, separated by commas
+    "autopilot": "daily",       # with the Autopilot mod: a new skin every login, every day, or one for the day and one for the night
+    "day_skin": "",
+    "night_skin": "",
+    "favourites_only": "no",    # autopilot picks only from your favourite skins
+    "panel": "slim",            # slim, floating or toolbar
+    "watch_downloads": "yes",   # offer to wear a skin that lands in Downloads (or osu!lazer's exports)
 }
+MODS = ("HD", "FL", "NC", "DC", "RX", "HR", "EZ", "DT", "AP")
+CHOICES = {"cursor_spin": ("skin", "spin", "still"), "trail": ("skin", "smoke", "comet", "combo", "off"), "clicks": ("ring", "hit", "light", "off"),
+           "autopilot": ("login", "daily", "daynight"), "panel": ("slim", "floating", "toolbar")}
+SWITCHES = ("skin_cursor", "window_sounds", "volume_scale", "welcome", "cursor_middle", "watch_downloads", "favourites_only")
+# where to find skins, opened in the browser: the official skinning forum and the osu! wiki's page about skins
+BROWSE = {"forum": "https://osu.ppy.sh/community/forums/15", "wiki": "https://osu.ppy.sh/wiki/en/Skinning"}
+SKIN_PY = os.path.join(HOME, "band", "skin.py")
 
 SKIN_GAIN = 1.5
+# what the sound settings list: event -> (its name there, the sounds it stands for)
+EVENTS = {
+    "hover": ("Pointing at things", ["hover"]), "rowhover": ("Scrolling through lists", ["rowhover"]), "select": ("Choosing", ["select", "button"]),
+    "back": ("Going back", ["back"]), "open": ("Opening a menu", ["open"]), "launch": ("Starting an app", ["launch"]), "error": ("Something went wrong", ["error"]),
+    "winopen": ("A window opens", ["winopen"]), "winclose": ("A window closes", ["winclose"]), "minimise": ("Minimising", ["minimise"]),
+    "restore": ("Bringing a window back", ["restore", "maximise"]), "slide": ("Changing desktop", ["slide"]), "volume": ("Changing the volume", ["volume"]),
+    "snap": ("A combo breaks", ["snap"]), "streak": ("A big combo", ["streak"]), "welcome": ("Logging in", ["welcome"]), "goodbye": ("Leaving", ["goodbye"]),
+    "menuclick": ("The main menu's buttons", [f"menuclick{i}" for i in range(6)] + [f"menuhover{i}" for i in range(6)]),
+}
 ENGLISH = dict(os.environ, LC_ALL="C")
 
 
@@ -104,6 +134,11 @@ class Band:
         self.inst = Instrument()
         self.mixer = Mixer(self.cfg.getfloat("volume") / 100)
         self.mixer.muted = self.cfg.getboolean("mute")
+        self.mods = [m for m in (x.strip().upper() for x in self.cfg["mods"].split(",")) if m in MODS]
+        self.trying = None              # (the skin to go back to, its timer) while a skin is tried on
+        self.exported = set()           # .osk files we wrote into Downloads: the watcher leaves them alone
+        self.prefs_lock = threading.Lock()
+        self.pals = {}                  # cover picture -> its colours, for the visualiser
         self.started = time.monotonic()
         self.last_sound = {}
         self.key = None
@@ -143,6 +178,7 @@ class Band:
         self.spotify = SpotifyRecent(self.send_library)
         self.listed = ([], [])                  # what the song list was last sent: (ours, elsewhere)
         self.juke = Jukebox(self.lib, self.house, self.cfg.getfloat("music_volume"), RUNTIME)
+        self.juke.rate = self.mod_rate()
         self.players = Players(self.np_dirty.set, self.on_other_player)
         self.watching = False           # pactl tells us when an app starts or stops playing
         self.ears = Ears(self.on_frame, self.on_key, lambda: self.mixer.busy,
@@ -180,7 +216,8 @@ class Band:
         self.unhush_osd()           # left hushed by a Plectrum that stopped in between
         for t in (self.mixer, self.ears, self.wire):
             t.start()
-        for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps, self.art_worker, self.follow_chart, self.count_time, self.board.run):
+        for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps, self.art_worker, self.follow_chart, self.count_time, self.board.run,
+                   self.watch_skins, self.follow_shell):
             threading.Thread(target=fn, daemon=True, name=fn.__name__).start()
         self.lib.scan()
         self.greet()
@@ -248,8 +285,10 @@ class Band:
                 if "welcome" not in self.samples:       # a skin's own welcome is usually spoken already
                     time.sleep(0.55)
                     self.sound("hello")
+            time.sleep(1.5)
+            self.autopilot(login=True)
             if play:
-                time.sleep(2.2)
+                time.sleep(0.7)
                 name, p = self.players.active()
                 if not (p and p["props"].get("PlaybackStatus") == "Playing"):
                     self.juke.play(self.house) if not os.path.exists(first) else self.juke.next()
@@ -257,7 +296,9 @@ class Band:
         threading.Thread(target=later, daemon=True).start()
 
     # ------------------------------------------------------------ sounds
-    def sound(self, name, arg=0, gap=0.0):
+    def sound(self, name, arg=0, gap=0.0, force=False):
+        if "RX" in self.mods and not force:         # the Relax mod: a quiet desktop
+            return
         now = time.monotonic()
         if gap and now - self.last_sound.get(name, 0) < gap:
             return
@@ -288,22 +329,274 @@ class Band:
             self.wire.cast({"t": "skins", "list": json.loads(r.stdout)})
         except ValueError:
             print(r.stderr, file=sys.stderr)
+        self.wire.cast(self.mix_message())
 
-    def use_skin(self, what):
-        """what: an id from the list, "random", or the path of an .osk that was dropped on the desktop"""
-        if not self.skin_lock.acquire(blocking=False):
-            return
+    def use_skin(self, what, text="Changing skin…"):
+        """what: an id from the list, "random", or the path of an .osk that was dropped on the desktop. True if it worked."""
+        if not self.skin_lock.acquire(timeout=60):
+            return False
         try:
-            self.wire.cast({"t": "skinning", "on": True})
+            self.wire.cast({"t": "skinning", "on": True, "text": text})
             r = subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--skin", what], capture_output=True, text=True, stdin=subprocess.DEVNULL)
             if r.returncode:
                 self.sound("error")
                 self.wire.cast({"t": "skinning", "on": False, "error": (r.stderr.strip().splitlines() or ["That did not work"])[-1][-200:]})
-            else:
-                self.wire.cast({"t": "skinning", "on": False})
-                self.skins()
+                return False
+            self.wire.cast({"t": "skinning", "on": False})
+            self.skins()
+            return True
         finally:
             self.skin_lock.release()
+
+    def rebuild(self):
+        """The same skin again, after a change to the mix, the accent, the pointer or Hard Rock."""
+        threading.Thread(target=self.use_skin, args=((self.look or {}).get("id") or "default", "Updating the look…"), daemon=True).start()
+
+    def apply_prefs(self):
+        """KDE's side of the settings: pointer size, panel, and the mods that change KDE (HD, FL, EZ, DT)."""
+        def go():
+            subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--prefs"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        threading.Thread(target=go, daemon=True).start()
+
+    # ------------------------------------------------------------ trying a skin on, and new ones arriving
+    def try_on(self, sid, secs=30):
+        """Wear a skin for half a minute; it goes back unless you keep it."""
+        back = self.trying[0] if self.trying else (self.look or {}).get("id") or "default"
+        if self.trying:
+            self.trying[1].cancel()
+            self.trying = None
+        if not self.use_skin(sid, "Trying it on…"):
+            return
+        t = threading.Timer(secs, self.untry)
+        t.daemon = True
+        self.trying = (back, t)
+        t.start()
+        self.wire.cast({"t": "tryon", "on": True, "secs": secs, "name": (self.look or {}).get("name", "")})
+
+    def untry(self, keep=False):
+        tried, self.trying = self.trying, None
+        if not tried:
+            return
+        tried[1].cancel()
+        self.wire.cast({"t": "tryon", "on": False, "kept": keep})
+        if not keep:
+            self.use_skin(tried[0], "Back to your skin…")
+
+    def notify(self, title, body, actions=()):
+        """A desktop notification (over D-Bus, no notify-send needed); with actions, waits and returns the one picked (or "")."""
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        except GLib.Error:
+            return ""
+        seen, done = [], threading.Event()
+
+        def heard(conn, sender, path, iface, signal, params, *_):
+            seen.append((signal, params.unpack()))
+            done.set()
+        subs = [bus.signal_subscribe(None, "org.freedesktop.Notifications", sig, "/org/freedesktop/Notifications", None, Gio.DBusSignalFlags.NONE, heard)
+                for sig in ("ActionInvoked", "NotificationClosed")] if actions else []
+        try:
+            r = bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+                              GLib.Variant("(susssasa{sv}i)", ("Plectrum", 0, "plectrum", title, body, [x for k, label in actions for x in (k, label)], {}, 25000)),
+                              GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, None)
+            nid = r.unpack()[0]
+            end = time.monotonic() + 180
+            while actions and time.monotonic() < end:
+                for signal, p in seen:
+                    if p[0] == nid:
+                        return p[1] if signal == "ActionInvoked" else ""
+                done.clear()
+                done.wait(5)
+            return ""
+        except GLib.Error as e:
+            print(f"No notification: {e.message}", file=sys.stderr)
+            return ""
+        finally:
+            for sub in subs:
+                bus.signal_unsubscribe(sub)
+
+    def watch_skins(self):
+        """An .osk that lands in Downloads (or in osu!lazer's exports): offer to wear it."""
+        dl = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.expanduser("~/Downloads")
+        data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+        folders = [dl, os.path.join(data, "osu", "exports"), os.path.expanduser("~/.var/app/sh.ppy.osu/data/osu/exports")]
+        seen, waiting = None, {}
+        while True:
+            now = {}
+            for d in folders:
+                try:
+                    for e in os.scandir(d):
+                        if e.name.lower().endswith(".osk") and not e.name.startswith(".") and e.is_file():
+                            st = e.stat()
+                            now[e.path] = (st.st_size, st.st_mtime)
+                except OSError:
+                    pass
+            if seen is None:                # what was there before is not new
+                seen = now
+            for path, v in now.items():
+                if seen.get(path) == v:
+                    continue
+                if waiting.get(path) == v:  # the same size twice in a row: the download has finished
+                    seen[path] = v
+                    del waiting[path]
+                    if self.cfg.getboolean("watch_downloads") and path not in self.exported:
+                        threading.Thread(target=self.new_skin, args=(path,), daemon=True).start()
+                else:
+                    waiting[path] = v
+            time.sleep(3)
+
+    def new_skin(self, path):
+        r = subprocess.run([sys.executable, SKIN_PY, "add", path], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        if r.returncode or not r.stdout.split():
+            return
+        sid = r.stdout.split()[-1]
+        try:
+            from skin import Skin
+            name = Skin(path).name
+        except Exception:
+            name = os.path.basename(path)
+        self.skins()
+        self.wire.cast({"t": "newskin", "id": sid, "name": name})
+        pick = self.notify(f"New skin: {name}", "It is in your skin list now. Wear it?", (("wear", "Wear it"), ("try", "Try it on")))
+        if pick == "wear":
+            self.use_skin(sid)
+        elif pick == "try":
+            self.try_on(sid)
+
+    def fetch(self, client, url):
+        self.wire.cast({"t": "fetching", "on": True})
+        try:
+            r = subprocess.run([sys.executable, SKIN_PY, "fetch", url], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+            card = json.loads(r.stdout) if r.returncode == 0 else None
+        except (subprocess.TimeoutExpired, ValueError):
+            card, r = None, None
+        if not card:
+            self.sound("error")
+            err = (r.stderr.strip().splitlines() or ["That did not work"])[-1][-200:] if r else "The download took too long"
+            self.wire.cast({"t": "fetching", "on": False, "error": err})
+            return
+        self.wire.cast({"t": "fetching", "on": False, "card": card})
+        self.skins()
+
+    # ------------------------------------------------------------ the mixer, loadouts and favourites (skins.json, see skin.py)
+    def mix_message(self):
+        import skin
+        p = skin.prefs()
+        return {"t": "mix", "parts": p.get("parts") or {}, "sounds": p.get("sounds") or {}, "names": skin.PARTS,
+                "loadouts": sorted((p.get("loadouts") or {}).keys(), key=str.lower), "favourites": p.get("favourites") or [],
+                "events": EVENTS}
+
+    def edit_prefs(self, change):
+        import skin
+        with self.prefs_lock:
+            p = skin.prefs()
+            change(p)
+            skin.save_prefs(p)
+        self.wire.cast(self.mix_message())
+
+    def loadout(self, do, name):
+        import skin
+        name = " ".join(str(name).split())[:60]
+        if not name:
+            return
+        if do == "save":
+            look = self.look or {}
+            self.edit_prefs(lambda p: p.setdefault("loadouts", {}).__setitem__(name, {"base": look.get("id") or "default", "parts": p.get("parts") or {}, "sounds": p.get("sounds") or {}}))
+        elif do == "delete":
+            self.edit_prefs(lambda p: (p.get("loadouts") or {}).pop(name, None))
+        elif do == "use":
+            lo = (skin.prefs().get("loadouts") or {}).get(name)
+            if lo:
+                self.edit_prefs(lambda p: p.update(parts=lo.get("parts") or {}, sounds=lo.get("sounds") or {}))
+                self.use_skin(lo.get("base") or "default", "Putting on " + name + "…")
+        elif do == "export":
+            self.export(name)
+
+    def export(self, name):
+        dl = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.expanduser("~/Downloads")
+        r = subprocess.run([sys.executable, SKIN_PY, "export", name, dl], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
+        if r.returncode:
+            self.sound("error")
+            self.wire.cast({"t": "exported", "error": (r.stderr.strip().splitlines() or ["That did not work"])[-1][-200:]})
+            return
+        path = r.stdout.strip()
+        self.exported.add(path)
+        self.wire.cast({"t": "exported", "file": os.path.basename(path)})
+        self.sound("select")
+        threading.Thread(target=self.notify, args=("Skin saved", f"{os.path.basename(path)} is in your Downloads. Open it in osu! to use it there too."), daemon=True).start()
+
+    def preview(self, what):
+        """Play a sound for the sound settings: one of the skin's files, Plectrum's own, or what an event plays now."""
+        if what.startswith("s:"):
+            import skin
+            s = skin.sound_skin()
+            x = s.sample(what[2:]) if s else None
+            if x is not None and len(x):
+                self.mixer.play(x, SKIN_GAIN)
+        elif what.startswith("plectrum:"):
+            self.mixer.play(self.inst.sound(what[9:], 0))
+        else:
+            self.sound(what, force=True)
+
+    # ------------------------------------------------------------ mods
+    def mod_rate(self):
+        return 1.5 if "NC" in self.mods else 0.75 if "DC" in self.mods else 1.0
+
+    def set_mods(self, wanted):
+        new = []
+        for m in wanted if isinstance(wanted, list) else []:
+            m = str(m).upper()
+            if m in MODS and m not in new:
+                for a, b in (("NC", "DC"), ("EZ", "HR")):      # as in osu!, these two pairs cannot go together
+                    for x, y in ((a, b), (b, a)):
+                        if m == x and y in new:
+                            new.remove(y)
+                new.append(m)
+        changed = set(self.mods) ^ set(new)
+        self.mods = new
+        self.save("mods", ",".join(new))
+        if changed & {"NC", "DC"}:
+            self.juke.set_rate(self.mod_rate())
+        if changed & {"HD", "FL", "EZ", "DT"}:
+            self.apply_prefs()
+        if "HR" in changed:
+            self.rebuild()
+        if "AP" in changed and "AP" in new:
+            threading.Thread(target=self.autopilot, kwargs={"now": True}, daemon=True).start()
+        self.wire.cast(self.config_message())
+
+    def autopilot(self, login=False, now=False):
+        """The Autopilot mod: a new skin every login, every day, or one for the day and one for the night."""
+        if "AP" not in self.mods:
+            return
+        path = os.path.join(STATE, "autopilot.json")
+        try:
+            with open(path) as f:
+                st = json.load(f)
+            st = st if isinstance(st, dict) else {}
+        except (OSError, ValueError):
+            st = {}
+        mode, today, current = self.cfg["autopilot"], time.strftime("%Y-%m-%d"), (self.look or {}).get("id")
+        want = None
+        if mode == "daynight":
+            period = "day" if 7 <= time.localtime().tm_hour < 19 else "night"
+            if period != st.get("period") or now:
+                st["period"] = period
+                want = self.cfg[period + "_skin"] or None
+        elif (mode == "login" and (login or now)) or (mode == "daily" and (st.get("day") != today or now)):
+            import random
+            import skin
+            st["day"] = today
+            pool = ["default", *skin.collection()]
+            favs = skin.prefs().get("favourites") or []
+            if self.cfg.getboolean("favourites_only") and favs:
+                pool = [i for i in pool if i in favs]
+            want = random.choice([i for i in pool if i != current] or pool)
+        os.makedirs(STATE, exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(st, f)
+        if want and want != current:
+            self.use_skin(want, "Autopilot is changing your skin…")
 
     # ------------------------------------------------------------ listening
     def on_clients(self):
@@ -323,7 +616,7 @@ class Band:
                "e": min(100, int(f["e"] * 100)), "b": -1 if f["b"] is None else int(f["b"] * 1000), "s": round(self.ears.an.clock.bpm, 1)}
         chart, offset = self.chart, self.offset
         if chart and offset is not None and chart["timing"]:
-            out.update(self.beat_at((time.monotonic() + offset + 0.03) * 1000, chart))     # 30 ms early, as ears does: drawing takes time
+            out.update(self.beat_at(((time.monotonic() + 0.03) * self.juke.rate + offset) * 1000, chart))     # 30 ms early, as ears does: drawing takes time
         self.wire.cast(out, frames=True)
 
     @staticmethod
@@ -367,7 +660,7 @@ class Band:
             return 1
         pos, now = self.juke.position(), time.monotonic()
         if pos:
-            off = pos - now
+            off = pos - now * self.juke.rate       # the song's clock runs faster or slower with Nightcore or Daycore
             # mpv's answer wobbles by a few ms: smooth it, but follow a seek or a new song at once
             self.offset = off if self.chart is not chart or self.offset is None or abs(off - self.offset) > 0.08 \
                 else self.offset + (off - self.offset) * 0.25
@@ -519,12 +812,14 @@ class Band:
                 self.key = None
                 if np["playing"] and np["title"]:
                     self.stats["plays"] = self.stats.get("plays", 0) + 1
+                    self.today()["plays"] += 1
                     self.save_stats()
             if np and np["playing"] and not np["ours"] and self.others and (np["name"], np["title"], np["artist"]) != self.last_heard:
                 self.last_heard = (np["name"], np["title"], np["artist"])
                 self.heard.add(np, self.players.app(np["name"]))
             if np:
                 np["key"] = key_label(self.key)
+                np["pal"] = self.palette_of(np.get("art") or "")
                 np["house"] = np["ours"] and self.juke.track is not None and "key" in self.juke.track
                 np["wide"] = np["ours"] and self.is_beatmap(self.juke.track)
                 if changed and np["playing"]:   # not every poll: the player may be a phone
@@ -568,8 +863,95 @@ class Band:
         self.wire.cast(self.stats_message())
 
     def stats_message(self):
+        t = dict(self.today())
+        n = t["hits"] + t["misses"]
         return {"t": "stats", "minutes": int(self.stats.get("minutes", 0)), "plays": int(self.stats.get("plays", 0)),
-                "songs": len(self.lib.tracks), "since": self.since}
+                "songs": len(self.lib.tracks), "since": self.since, "today": t, "accuracy": round(100 * t["hits"] / n, 2) if n else None,
+                "grade": self.grade(t["hits"], n)}
+
+    @staticmethod
+    def grade(hits, n):
+        """The day's grade, as osu! would give it, from the terminal's hits and misses."""
+        if not n:
+            return ""
+        a = hits / n
+        return "SS" if a == 1 else "S" if a >= 0.95 else "A" if a >= 0.9 else "B" if a >= 0.8 else "C" if a >= 0.7 else "D"
+
+    def today(self):
+        day = time.strftime("%Y-%m-%d")
+        days = self.stats.setdefault("days", {})
+        if day not in days:
+            for old in sorted(days)[:-13]:
+                del days[old]
+            days[day] = {}
+        t = days[day]
+        for k in ("minutes", "plays", "hits", "misses", "best"):
+            t.setdefault(k, 0)
+        return t
+
+    def follow_shell(self):
+        """The zsh prompt writes a line per command (shell/plectrum.zsh): hits, misses and the day's best combo, for the results screen."""
+        path = os.path.join(RUNTIME, "shell")
+        try:
+            at = os.path.getsize(path)
+        except OSError:
+            at = 0
+        while True:
+            time.sleep(2)
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                at = 0
+                continue
+            if size < at:
+                at = 0
+            if size == at:
+                continue
+            with open(path, "rb") as f:
+                f.seek(at)
+                data = f.read(min(size - at, 1 << 20))
+            at += len(data)
+            t = self.today()
+            for line in data.decode("ascii", "replace").splitlines():
+                w = line.split()
+                if w[:1] == ["h"]:
+                    t["hits"] += 1
+                    if len(w) > 1 and w[1].isdigit():
+                        t["best"] = max(t["best"], min(int(w[1]), 10 ** 6))
+                elif w[:1] == ["m"]:
+                    t["misses"] += 1
+            self.save_stats()
+            if size > 1 << 20:
+                open(path, "w").close()
+                at = 0
+
+    def palette_of(self, url):
+        """A few strong colours of a cover picture (a file), for the visualiser's "colours of the picture"."""
+        if not url.startswith("file://"):
+            return []
+        if url not in self.pals:
+            import colorsys
+            from urllib.parse import unquote
+            out = []
+            try:
+                from PIL import Image
+                with Image.open(unquote(url[7:])) as im:
+                    im.draft("RGB", (160, 160))
+                    q = im.convert("RGB").resize((64, 64)).quantize(10).convert("RGB").getcolors(256) or []
+                for _, c in sorted(q, key=lambda nc: -nc[0] ** 0.5 * (0.08 + (max(nc[1]) - min(nc[1])) / 255)):
+                    h, l, s_ = colorsys.rgb_to_hls(*(v / 255 for v in c))
+                    r = colorsys.hls_to_rgb(h, min(max(l, 0.55), 0.8), max(s_, 0.45))
+                    hexa = "#%02x%02x%02x" % tuple(round(v * 255) for v in r)
+                    if hexa not in out:
+                        out.append(hexa)
+                    if len(out) == 4:
+                        break
+            except Exception:       # an odd picture: the skin's colours then
+                out = []
+            if len(self.pals) > 60:
+                self.pals.clear()
+            self.pals[url] = out
+        return self.pals[url]
 
     @staticmethod
     def session_start():
@@ -593,7 +975,12 @@ class Band:
             time.sleep(60)
             if not self.locked:
                 self.stats["minutes"] = self.stats.get("minutes", 0) + 1
+                self.today()["minutes"] += 1
                 self.save_stats()
+            try:
+                self.autopilot()
+            except Exception:
+                traceback.print_exc()
 
     def send_library(self, client=None):
         ours = self.juke.queue()[:5000]
@@ -700,7 +1087,71 @@ class Band:
         elif c == "skins":
             threading.Thread(target=self.skins, daemon=True).start()
         elif c == "skin":
+            if self.trying:                     # picking another one while trying one on: that is the one you want
+                self.trying[1].cancel()
+                self.trying = None
+                self.wire.cast({"t": "tryon", "on": False, "kept": True})
             threading.Thread(target=self.use_skin, args=(str(m.get("id")),), daemon=True).start()
+        elif c == "tryon":
+            threading.Thread(target=self.try_on, args=(str(m.get("id")),), daemon=True).start()
+        elif c in ("keep", "untry"):
+            threading.Thread(target=self.untry, args=(c == "keep",), daemon=True).start()
+        elif c == "fetch":
+            threading.Thread(target=self.fetch, args=(client, str(m.get("url", ""))[:2000]), daemon=True).start()
+        elif c == "browse":
+            url = BROWSE.get(str(m.get("where")))
+            if url:
+                subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif c == "mix":
+            client.send(self.mix_message())
+        elif c == "part":
+            import skin
+            part, sid = str(m.get("part")), str(m.get("id", ""))
+            if part in skin.PARTS and (sid in ("", "default") or (len(sid) == 10 and all(ch in "0123456789abcdef" for ch in sid))):
+                self.edit_prefs(lambda p: p.setdefault("parts", {}).__setitem__(part, sid) if sid else (p.get("parts") or {}).pop(part, None))
+                self.rebuild()
+        elif c == "mixreset":
+            self.edit_prefs(lambda p: p.update(parts={}, sounds={}))
+            self.rebuild()
+        elif c == "loadout":
+            threading.Thread(target=self.loadout, args=(str(m.get("do")), m.get("name", "")), daemon=True).start()
+        elif c == "export":
+            threading.Thread(target=self.export, args=(str(m.get("name") or (self.look or {}).get("name") or "Plectrum mix")[:60],), daemon=True).start()
+        elif c == "samples":
+            def samples(client=client):
+                r = subprocess.run([sys.executable, SKIN_PY, "samples"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+                try:
+                    client.send({"t": "samples", "list": json.loads(r.stdout)})
+                except ValueError:
+                    client.send({"t": "samples", "list": []})
+            threading.Thread(target=samples, daemon=True).start()
+        elif c == "eventsound":
+            ev, pick = str(m.get("event")), str(m.get("pick", ""))
+            ok = pick in ("", "plectrum", "silent") or (pick.startswith("s:") and 2 < len(pick) < 80 and all(ch.isalnum() or ch in "_-" for ch in pick[2:]))
+            if ev in EVENTS and ok:
+                def change(p):
+                    picks = p.setdefault("sounds", {})
+                    for e in EVENTS[ev][1]:
+                        picks.pop(e, None) if not pick else picks.__setitem__(e, pick)
+                self.edit_prefs(change)
+                self.rebuild()
+        elif c == "preview":
+            threading.Thread(target=self.preview, args=(str(m.get("what", ""))[:80],), daemon=True).start()
+        elif c == "fav":
+            sid, on = str(m.get("id", "")), bool(m.get("on"))
+            if sid == "default" or (len(sid) == 10 and all(ch in "0123456789abcdef" for ch in sid)):
+                self.edit_prefs(lambda p: p.__setitem__("favourites", [f for f in (p.get("favourites") or []) if f != sid] + ([sid] if on else [])))
+        elif c == "mods":
+            self.set_mods(m.get("on"))
+        elif c == "screenlook":     # a screen that wears another skin than the desktop
+            def screen(client=client, sid=str(m.get("id", ""))):
+                r = subprocess.run([sys.executable, SKIN_PY, "screen", sid], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+                try:
+                    client.send({"t": "screenlook", "id": sid, "look": json.loads(r.stdout)})
+                except ValueError:
+                    client.send({"t": "screenlook", "id": sid, "look": None})
+            if sid := str(m.get("id", "")):
+                threading.Thread(target=screen, daemon=True).start()
         elif c == "skinfolder":
             folder = os.path.join(HOME, "skins")
             os.makedirs(folder, exist_ok=True)
@@ -713,6 +1164,7 @@ class Band:
             client.send({"t": "np", "np": self.np})
             client.send({"t": "look", "look": self.look})
             client.send(self.config_message())
+            client.send(self.mix_message())
             client.send(self.stats_message())
             client.send(self.next_message())
             if self.pointer:
@@ -812,8 +1264,13 @@ class Band:
         self.wire.cast(self.config_message())
 
     def config_message(self):
-        return {"t": "cfg", "mute": self.mixer.muted, "volume": round(self.mixer.volume * 100), "skin_cursor": self.cfg.getboolean("skin_cursor"),
-                "window_sounds": self.cfg.getboolean("window_sounds"), "volume_scale": self.cfg.getboolean("volume_scale"), "welcome": self.cfg.getboolean("welcome")}
+        c = self.cfg
+        out = {"t": "cfg", "mute": self.mixer.muted, "volume": round(self.mixer.volume * 100), "mods": self.mods, "trying": bool(self.trying),
+               "accent": "#" + c["accent"].lstrip("#").lower() if c["accent"].strip("# ") else "", "cursor_size": int(c.getfloat("cursor_size")), "trail_length": int(c.getfloat("trail_length"))}
+        out.update({k: c.getboolean(k) for k in SWITCHES})
+        out.update({k: c[k] if c[k] in CHOICES[k] else DEFAULTS[k] for k in CHOICES})
+        out.update({k: c[k] for k in ("day_skin", "night_skin")})
+        return out
 
     def setting(self, key, value):
         """From the settings panel on the desktop."""
@@ -821,10 +1278,28 @@ class Band:
             self.mixer.volume = max(0, min(100, int(value))) / 100
             self.save("volume", str(int(value)))
             self.sound("volume", int(value) // 8, gap=0.06)
-        elif key in ("skin_cursor", "window_sounds", "volume_scale", "welcome"):
+        elif key in SWITCHES:
             self.save(key, "yes" if value else "no")
             if key == "skin_cursor":
                 subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--cursor-only"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            elif key == "cursor_middle":
+                self.rebuild()
+        elif key in CHOICES and value in CHOICES[key]:
+            self.save(key, value)
+            if key == "cursor_spin":
+                self.rebuild()
+            elif key == "panel":
+                self.apply_prefs()
+        elif key == "cursor_size" and str(value) in ("0", "24", "32", "48", "64", "96"):
+            self.save(key, str(value))
+            self.apply_prefs()
+        elif key == "trail_length":
+            self.save(key, str(max(1, min(10, int(value)))))
+        elif key == "accent" and (value == "" or (isinstance(value, str) and len(value) == 7 and value[0] == "#" and all(ch in "0123456789abcdefABCDEF" for ch in value[1:]))):
+            self.save(key, value.lower().lstrip("#"))
+            self.rebuild()
+        elif key in ("day_skin", "night_skin") and (value in ("", "default") or (isinstance(value, str) and len(value) == 10 and value.isalnum())):
+            self.save(key, value)
         self.wire.cast(self.config_message())
 
     def save(self, key, value):

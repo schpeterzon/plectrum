@@ -8,6 +8,8 @@ ShaderEffect {
     property real strength: 0.2
     property real cap: 3                    // thickness of the little caps that hang at each bar's peak
     property real line: 0                   // 1: a row standing on a line, centre its middle and radius half its length
+    property real count: 200                // along a line: how many bars (8 to 200)
+    property real mirror: 0                 // along a line: 1 hangs a second row down from it
     property var colours: ["#ffffff"]
     property color c0: colours[0]
     property color c1: colours[1 % colours.length]

@@ -14,6 +14,8 @@ layout(std140, binding = 0) uniform buf {
     float spin;
     float cap;
     float line;
+    float count;
+    float mirror;
     vec2 centre;
     vec4 c0; vec4 c1; vec4 c2; vec4 c3;
     mat4 a0; mat4 a1; mat4 a2; mat4 a3; mat4 a4; mat4 a5; mat4 a6; mat4 a7; mat4 a8; mat4 a9; mat4 a10; mat4 a11; mat4 a12;
@@ -44,14 +46,18 @@ void main()
     float turns = float(i) / 200.0 + float(turn) / 5.0;
     float angle = turns * 6.2831853;
     vec2 d = vec2(cos(angle), sin(angle)), n = vec2(-d.y, d.x);
-    float far = qt_MultiTexCoord0.y, lv = level(i), pk = peak(i);
+    float many = clamp(count, 8.0, 200.0);
+    int src = line > 0.5 ? min(199, int(float(i) * 200.0 / many)) : i;     // fewer bars along a line: each takes its share
+    float far = qt_MultiTexCoord0.y, lv = level(src), pk = peak(src);
     float len = lv < 0.004 ? 0.0 : lv * reach;
     float top = pk < 0.01 ? 0.0 : max(len, pk * reach);
     float whole = top > 0.0 ? top + cap : len;
     vec2 p = centre + d * (radius + far * whole) + n * edge * radius * 0.01555;
-    if (line > 0.5) {       // a row of 200 bars standing on a line (the visualiser screen): radius is half its length
-        float pitch = radius / 100.0;
-        p = turn > 0 ? centre : vec2(centre.x - radius + (float(i) + 0.5) * pitch + edge * pitch * 0.36, centre.y - far * whole);
+    if (line > 0.5) {       // a row of bars standing on a line (the visualiser screen): radius is half its length
+        float pitch = 2.0 * radius / many;     // with mirror, the second round hangs down from the same line
+        bool used = float(i) < many && (turn == 0 || (turn == 1 && mirror > 0.5));
+        p = !used ? centre : vec2(centre.x - radius + (float(i) + 0.5) * pitch + edge * pitch * 0.36, centre.y - (turn == 1 ? -1.0 : 1.0) * far * whole);
+        turns = float(i) / many;
     }
     at = vec2(float(ix) * 0.5, far * whole);
     info = vec3(len, top > 0.0 ? top : -1000.0, fract(turns + spin));

@@ -65,3 +65,13 @@ refresh() {
     busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 1 0 2>/dev/null     # fonts
     busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 2 0 2>/dev/null     # widget colours
 }
+# put back what note() remembered, and forget it (a setting Plectrum no longer changes)
+restore() {
+    local line
+    line=$(awk -F'\t' -v f="$1" -v g="$2" -v k="$3" '$1==f && $2==g && $3==k {print; exit}' "$UNDO" 2>/dev/null)
+    [ -n "$line" ] || return 0
+    case ${line##*$'\t'} in -) unset_key "$1" "$2" "$3" ;; *) write "$1" "$2" "$3" "${line#*$'\t'*$'\t'*$'\t'=}" ;; esac
+    awk -F'\t' -v f="$1" -v g="$2" -v k="$3" '!($1==f && $2==g && $3==k)' "$UNDO" >"$UNDO.new" && mv "$UNDO.new" "$UNDO"
+}
+# a value from band.conf (the desktop's settings panel writes it)
+conf() { local v; v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([^#]*\).*/\1/p" "$CONF/plectrum/band.conf" 2>/dev/null | tail -1); v=${v%"${v##*[![:space:]]}"}; printf '%s' "${v:-${2:-}}"; }

@@ -107,6 +107,7 @@ class Jukebox:
         self.status, self.track, self.shuffle = "Stopped", None, True
         self.history, self.future, self.broken = [], [], 0
         self.lined = []                 # shuffle's next picks, made early so a second screen can show what comes next
+        self.rate = 1.0                 # the Nightcore (1.5) and Daycore (0.75) mods: faster and higher, or slower and lower
         self.lock = threading.RLock()
         self.available = shutil.which("mpv") is not None
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -126,7 +127,7 @@ class Jukebox:
             try:
                 if not self.mpv or self.mpv.proc.poll() is not None:
                     self.mpv = Mpv(self.sockpath, self.volume, self._event)
-                self.mpv.cmd("set_property", "speed", 1.0)
+                self.mpv.cmd("set_property", "speed", self.rate)
                 self.mpv.cmd("set", "start", f"{start:.3f}" if start > 0 else "none")
                 self.mpv.cmd("loadfile", track["path"])
                 self.mpv.cmd("set_property", "pause", False)
@@ -209,12 +210,18 @@ class Jukebox:
         """Hand on the record: slow to a stop."""
         if self.mpv and self.status == "Playing":
             for i in range(1, 27):
-                self.mpv.cmd("set_property", "speed", max(0.05, 1 - (i / 26) ** 0.8))
+                self.mpv.cmd("set_property", "speed", max(0.05, self.rate * (1 - (i / 26) ** 0.8)))
                 self.mpv.cmd("set_property", "volume", self.volume * min(1, 2.2 * (1 - i / 26)))
                 time.sleep(seconds / 26)
             self._pause(True)
-            self.mpv.cmd("set_property", "speed", 1.0)
+            self.mpv.cmd("set_property", "speed", self.rate)
             self.mpv.cmd("set_property", "volume", self.volume)
+
+    def set_rate(self, rate):
+        self.rate = rate
+        if self.mpv and self.status != "Stopped":
+            self.mpv.cmd("set_property", "speed", rate)
+        self._changed("Rate")
 
     def step_aside(self, seconds=0.45):
         """Another app started playing: fade out and pause, like any polite player."""
@@ -276,7 +283,7 @@ class Jukebox:
                  "HasTrackList": lambda: v("b", False), "SupportedUriSchemes": lambda: v("as", ["file"]),
                  "SupportedMimeTypes": lambda: v("as", ["audio/mpeg", "audio/flac", "audio/ogg"]),
                  "PlaybackStatus": lambda: v("s", self.status), "LoopStatus": lambda: v("s", "Playlist"),
-                 "Rate": lambda: v("d", 1.0), "MinimumRate": lambda: v("d", 1.0), "MaximumRate": lambda: v("d", 1.0),
+                 "Rate": lambda: v("d", self.rate), "MinimumRate": lambda: v("d", self.rate), "MaximumRate": lambda: v("d", self.rate),
                  "Shuffle": lambda: v("b", self.shuffle), "Metadata": lambda: v("a{sv}", self._metadata()),
                  "Volume": lambda: v("d", self.volume / 100), "Position": lambda: v("x", int(self.position() * 1e6)),
                  "CanControl": lambda: v("b", True)}

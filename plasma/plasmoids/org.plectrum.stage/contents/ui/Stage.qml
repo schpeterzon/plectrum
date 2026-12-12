@@ -25,6 +25,11 @@ Item {
     readonly property real k: height / 768  // one osu! pixel
     readonly property var np: link.np
     readonly property bool playing: !!np && np.playing
+    readonly property var mods: link.config.mods || []
+    readonly property bool relax: mods.indexOf("RX") >= 0      // the Relax mod: calmer motion
+    readonly property var lookNow: look
+    readonly property var linkNow: link
+    readonly property QtObject ui: QtObject { readonly property var look: stage.lookNow; readonly property var link: stage.linkNow; readonly property real u: stage.u }    // for the shared buttons
     readonly property point middle: Qt.point(usable.x + usable.width / 2, usable.y + usable.height / 2)
     property real pulse: 0
     property real beat: -1
@@ -49,7 +54,7 @@ Item {
             stage.kiai = !!f.k;
             if (f.q) return;
             if (f.m) bars.feed(f.m);
-            if (f.p / 100 > stage.pulse + 0.35) {
+            if (f.p / 100 > stage.pulse + 0.35 && !stage.relax) {
                 ripple.restart();
                 if (stage.mode === "home" || stage.mode === "menu") sparks.burst(3 + Math.round(f.p / 100 * 6), f.p / 100);
             }
@@ -58,7 +63,8 @@ Item {
         }
         onMessage: m => {
             if (m.t === "lib") songs.fill(m);
-            else if (m.t === "skinning") { toast.say(m.on ? "Changing skin…" : m.error || "", m.on); }
+            else if (m.t === "skinning") { toast.say(m.on ? m.text || "Changing skin…" : m.error || "", m.on); }
+            else if (m.t === "tryon") fitting.take(m);
             else if (m.t === "look") stage.dressed();
             else if (m.t === "art") songs.got(m);
             else if (m.t === "dim") {
@@ -76,7 +82,7 @@ Item {
         const length = f.l || (f.s > 0 ? 60000 / f.s : 500), amp = Math.max(0.7, Math.min(1, f.e / 50));
         beatNo = n;
         logo.thump(amp, length);
-        if (mode === "songs") return;
+        if (mode === "songs" || relax) return;
         if (kiai ? n % 2 === 0 : n === 0) edges.flash(0, amp, length);
         if (kiai ? n % 2 === 1 : n === 0) edges.flash(1, amp, length);
         if (kiai && (mode === "home" || mode === "menu")) { logo.shine(amp, length); sparks.burst(2 + Math.round(amp * 3), 0.35 + amp * 0.3); }
@@ -358,7 +364,7 @@ Item {
         reach: logo.width * 0.62
         cap: Math.max(2, 4 * stage.u)
         colours: look.c.combo
-        strength: stage.mode === "songs" || stage.mode === "leave" ? 0.1 : 0.34
+        strength: (stage.mode === "songs" || stage.mode === "leave" ? 0.1 : 0.34) * (stage.relax ? 0.6 : 1)
         Behavior on strength { NumberAnimation { duration: 400 } }
         opacity: logo.opacity
         visible: logo.visible && !still
@@ -682,45 +688,33 @@ Item {
     readonly property alias picker: settings.picker
 
     // ------------------------------------------------------------------ small things on top
-    Repeater {          // the skin's cursor trail, while the pointer is over the desktop
+    Trail {             // what follows the pointer over the desktop (the settings' Pointer tab)
         id: tail
-        readonly property var art: stage.trail && link.config.skin_cursor !== false ? look.pic("trail") : null
-        property int next: 0
-        property point last: Qt.point(-1, -1)
-        function add(x, y) {
-            if (!art) return;
-            const d = Math.hypot(x - last.x, y - last.y), gap = 7 * stage.u;
-            if (last.x >= 0 && d < 400)
-                for (let s = gap; s <= d; s += gap * Math.max(1, d / gap / 14)) itemAt(next = (next + 1) % count)?.show(last.x + (x - last.x) * s / d, last.y + (y - last.y) * s / d);
-            if (d >= gap || last.x < 0) last = Qt.point(x, y);
-        }
-        model: art ? 90 : 0
-        Image {
-            id: puff
-            function show(px, py) { x = px - width / 2; y = py - height / 2; fade.restart(); }
-            width: Math.min(90, tail.art ? tail.art.w * 0.62 : 0) * stage.u; height: tail.art ? width * tail.art.h / tail.art.w : 0
-            source: tail.art ? tail.art.src : ""
-            opacity: 0; visible: opacity > 0
-            mipmap: true
-            NumberAnimation { id: fade; target: puff; property: "opacity"; from: 0.75; to: 0; duration: 220 }
-        }
+        anchors.fill: parent
+        look: look; u: stage.u; calm: stage.relax
+        style: !stage.trail ? "off" : (link.config.trail || "skin") === "skin" && link.config.skin_cursor === false ? "off" : link.config.trail || "skin"
+        length: link.config.trail_length || 5
     }
-    Repeater {          // rings where somebody clicked the desktop
+    Clicks {            // where somebody clicks the desktop
         id: rings
-        property int next: 0
-        function at(x, y) { const r = itemAt(next); next = (next + 1) % count; if (r) r.show(x, y); }
-        model: 6
-        Rectangle {
-            id: ring
-            function show(px, py) { x = px - width / 2; y = py - height / 2; go.restart(); }
-            width: 64 * stage.u; height: width; radius: width / 2
-            color: "transparent"
-            border { width: 3 * stage.u; color: look.c.accent }
-            opacity: 0; visible: opacity > 0
-            ParallelAnimation {
-                id: go
-                NumberAnimation { target: ring; property: "scale"; from: 0.3; to: 1.3; duration: 450; easing.type: Easing.OutCubic }
-                NumberAnimation { target: ring; property: "opacity"; from: 0.9; to: 0; duration: 450; easing.type: Easing.OutQuad }
+        anchors.fill: parent
+        look: look; u: stage.u; calm: stage.relax
+        style: link.config.clicks || "ring"
+    }
+    Row {               // the mods you wear, top middle, as osu! shows them
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: stage.usable.y + 38 * stage.u
+        spacing: 6 * stage.u
+        opacity: stage.mode === "home" || stage.mode === "menu" ? 0.9 : 0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: 300 } }
+        Repeater {
+            model: stage.mods
+            ModBadge {
+                required property string modelData
+                required property int index
+                look: look; mod: modelData; size: 44 * stage.u
+                rotation: -4 + (index % 2) * 8
             }
         }
     }
@@ -743,6 +737,36 @@ Item {
         Slant { anchors.fill: parent; radius: 12 * stage.u; color: look.c.accent }
         Slant { x: 8 * stage.u; width: parent.width - x; height: parent.height; radius: 12 * stage.u; color: look.c.b5 }
         Text { id: words; anchors.centerIn: parent; textFormat: Text.PlainText; font { family: look.font; weight: 700; pixelSize: 26 * stage.u } color: "white" }
+    }
+    Item {          // trying a skin on: it goes back by itself unless you keep it
+        id: fitting
+        property int secsLeft: 0
+        property string name: ""
+        function take(m) {
+            if (m.on) { name = m.name || ""; secsLeft = m.secs || 30; count.restart(); up = true; }
+            else { up = false; count.stop(); if (m.kept) toast.say("Keeping it", false); }
+        }
+        property bool up: false
+        Timer { id: count; interval: 1000; repeat: true; onTriggered: fitting.secsLeft = Math.max(0, fitting.secsLeft - 1) }
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: up ? stage.usable.y + stage.usable.height - 170 * stage.u : stage.height + 20
+        Behavior on y { NumberAnimation { duration: 500; easing.type: Easing.OutExpo } }
+        width: fitRow.implicitWidth + 60 * stage.u; height: 92 * stage.u
+        Slant { anchors.fill: parent; radius: 14 * stage.u; color: look.c.accent }
+        Slant { x: 8 * stage.u; width: parent.width - x; height: parent.height; radius: 14 * stage.u; color: look.c.b5 }
+        Row {
+            id: fitRow
+            anchors.centerIn: parent
+            spacing: 16 * stage.u
+            Text { anchors.verticalCenter: parent.verticalCenter; text: fitting.secsLeft; font { family: look.round; weight: 700; pixelSize: 40 * stage.u } color: look.c.accent }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                Text { text: "Trying on"; font { family: look.font; weight: 600; pixelSize: 18 * stage.u } color: look.c.dim }
+                Text { width: Math.min(implicitWidth, 420 * stage.u); elide: Text.ElideRight; textFormat: Text.PlainText; text: fitting.name; font { family: look.font; weight: 700; pixelSize: 24 * stage.u } color: "white" }
+            }
+            Pill { anchors.verticalCenter: parent.verticalCenter; ui: stage.ui; text: "Keep it"; strong: true; onClicked: link.send({ c: "keep" }) }
+            Pill { anchors.verticalCenter: parent.verticalCenter; ui: stage.ui; text: "Take it off"; tone: 1; onClicked: link.send({ c: "untry" }) }
+        }
     }
     Rectangle {     // a menu is up on another screen
         anchors.fill: parent

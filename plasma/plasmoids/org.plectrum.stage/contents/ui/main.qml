@@ -28,7 +28,8 @@ ContainmentItem {
             return { many: false, origin: Qt.point(0, 0), size: Qt.size(width, height) };
         return { many: true, origin: Qt.point(root.Screen.virtualX - x0, root.Screen.virtualY - y0), size: Qt.size(x1 - x0, y1 - y0) };
     }
-    readonly property var roles: [["main", "Main menu"], ["songs", "Song select"], ["board", "Leaderboard"], ["visualiser", "Visualiser"], ["calm", "Calm"]]
+    readonly property var roles: [["main", "Main menu"], ["songs", "Song select"], ["board", "Leaderboard"], ["visualiser", "Visualiser"], ["results", "Results"],
+        ["clock", "Big clock"], ["playing", "Now playing"], ["calm", "Calm"]]
     readonly property string role: {
         if (!spread.many) return "main";
         const r = Plasmoid.configuration.role;
@@ -49,10 +50,25 @@ ContainmentItem {
     }
     Plasmoid.contextualActions: [
         RoleAction { which: 0 }, RoleAction { which: 1 }, RoleAction { which: 2 }, RoleAction { which: 3 }, RoleAction { which: 4 },
-        PlasmaCore.Action { isSeparator: true; visible: root.spread.many }
+        RoleAction { which: 5 }, RoleAction { which: 6 }, RoleAction { which: 7 },
+        PlasmaCore.Action { isSeparator: true; visible: root.spread.many },
+        PlasmaCore.Action {
+            text: "Customise this screen…"
+            icon.name: "configure"
+            visible: root.spread.many && root.role !== "main"
+            onTriggered: if (screen.item && screen.item.customise) screen.item.customise()
+        },
+        PlasmaCore.Action {
+            text: "Move things on this screen"
+            icon.name: "transform-move"
+            visible: root.spread.many && ["visualiser", "results", "clock", "playing", "board"].indexOf(root.role) >= 0
+            onTriggered: if (screen.item && screen.item.arrange) screen.item.arrange()
+        },
+        PlasmaCore.Action { isSeparator: true; visible: root.spread.many && root.role !== "main" }
     ]
 
     Loader {
+        id: screen
         anchors.fill: parent
         sourceComponent: root.role === "main" ? stage : side
     }
@@ -79,6 +95,9 @@ ContainmentItem {
             asleep: windows.covered
             ownWallpaper: Plasmoid.configuration.ownWallpaper
             role: root.role
+            roles: root.roles
+            conf: Plasmoid.configuration
+            hour12: Plasmoid.configuration.hour12
             screenName: root.Screen.name
             screenIndex: root.screenNo
             origin: root.spread.origin

@@ -69,7 +69,7 @@ def write(look, cursor, out):
     if "background" not in look["images"]:
         still(c).save(os.path.join(out, "lock.jpg"), quality=92)
     look["lock"] = look["images"].get("background", {}).get("src") or "file://" + os.path.join(out, "lock.jpg")
-    put(os.path.join(TERMINAL, "kitty.conf"), kitty(name, c, look["menu"]))
+    put(os.path.join(TERMINAL, "kitty.conf"), kitty(name, c, look["menu"], look.get("hard", False)))
     if os.path.exists(old := os.path.join(out, "terminal.png")):     # kitty's picture until 2026-12: the desktop shows through now
         os.remove(old)
     put(os.path.join(TERMINAL, "colours.zsh"), zsh(name, c, look["menu"]))
@@ -244,12 +244,12 @@ PaddingRight={P}
 
 
 # ------------------------------------------------------------------ lock screen
-def kitty(name, f, menu):
+def kitty(name, f, menu, hard=False):
     bg, normal, bright = ansi(f)
     accent = f["accent"]
     tint = mix(bg, accent, 0.14)        # the skin's dark, leaning to its accent; the desktop shows through it. No blur: KWin's is so strong that the window looks solid
     lines = [f"# Plectrum: the colours of {name}. Rewritten when the skin changes; put your own settings in kitty.conf.",
-             "foreground #f4f2fa", f"background {tint}", "background_opacity 0.7", "background_blur 0", "dynamic_background_opacity yes",
+             "foreground #f4f2fa", f"background {tint}", "background_opacity " + ("1" if hard else "0.7"), "background_blur 0", "dynamic_background_opacity yes",
              f"selection_background {mix(accent, bg, 0.45)}", "selection_foreground #ffffff",
              f"cursor {accent}", "cursor_text_color background", "cursor_shape beam", "cursor_blink_interval 0",
              "cursor_trail 3", "cursor_trail_decay 0.08 0.3", "cursor_trail_start_threshold 2",
