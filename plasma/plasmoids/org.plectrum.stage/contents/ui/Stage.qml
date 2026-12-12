@@ -72,7 +72,10 @@ Item {
                 else if (!m.on && (m.screen || "?") === stage.dimmedBy) stage.dimmedBy = "";
             }
         }
-        onOnlineChanged: if (online && stage.screenIndex > 0) send({ c: "panel", screen: stage.screenIndex, name: stage.screenName })
+        onOnlineChanged: if (online) {
+            if (stage.screenIndex > 0) send({ c: "panel", screen: stage.screenIndex, name: stage.screenName });
+            send({ c: "screen", no: stage.screenIndex, name: stage.screenName, role: "main", conf: {} });     // for the settings' list of screens
+        }
     }
     // osu!'s main menu on every beat: the circle gives a little, the screen's edges flash once a bar (every beat in kiai,
     // left and right in turn), and in kiai the circle lights up and throws triangles
@@ -363,11 +366,18 @@ Item {
         radius: logo.width * logo.beating / 2 * 0.96
         reach: logo.width * 0.62
         cap: Math.max(2, 4 * stage.u)
-        colours: look.c.combo
+        // the settings' Visualiser section: colours, strength, or none at all
+        colours: {
+            const how = link.config.vis_colours, a = String(look.c.accent);
+            if (how === "accent") return [a, Qt.lighter(a, 1.35).toString(), look.deepen(a, 0.62).toString(), "#ffffff"];
+            if (how === "picture" && stage.np && stage.np.pal && stage.np.pal.length) return stage.np.pal;
+            return look.c.combo;
+        }
         strength: (stage.mode === "songs" || stage.mode === "leave" ? 0.1 : 0.34) * (stage.relax ? 0.6 : 1)
+            * (({ calm: 0.6, normal: 1, wild: 1.6 })[link.config.vis_strength] || 1)
         Behavior on strength { NumberAnimation { duration: 400 } }
         opacity: logo.opacity
-        visible: logo.visible && !still
+        visible: logo.visible && !still && link.config.vis_circle !== false
     }
     Sparks {
         id: sparks
@@ -406,7 +416,7 @@ Item {
         readonly property real menuX: stage.usable.x + stage.usable.width * 0.5 - 400 * stage.u
         readonly property real beating: (1 - 0.035 * stage.pulse) * give
         readonly property bool aside: stage.mode === "songs" || stage.mode === "leave"
-        property real cx: aside ? stage.usable.x + stage.usable.width - 130 * stage.u : stage.mode === "home" ? stage.middle.x : stage.mode === "settings" ? stage.middle.x + 250 * stage.u : menuX
+        property real cx: aside ? stage.usable.x + stage.usable.width - 130 * stage.u : stage.mode === "home" ? stage.middle.x : stage.mode === "settings" ? stage.middle.x + 300 * stage.u : menuX
         property real cy: aside ? stage.usable.y + stage.usable.height - 130 * stage.u : stage.middle.y
         property real size: (aside ? 190 : stage.mode === "menu" ? 306 : stage.mode === "settings" ? 400 : 500) * stage.u
         Behavior on cx { NumberAnimation { duration: 620; easing.type: Easing.OutExpo } }

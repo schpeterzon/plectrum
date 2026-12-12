@@ -119,7 +119,7 @@ The main screen keeps the circle and the menu. The other screens don't copy it: 
 
 ![The visualiser's six styles: bars, a ring round the song's picture, a waveform, a kiai fountain, mania lanes and judgements](docs/visualiser.jpg)
 
-Right-click a screen and pick *Customise this screen…* to change it without leaving the desktop:
+Right-click a screen and pick *Customise this screen…* to change it without leaving the desktop. The same options are in *settings*, *Visualiser*, for every screen at once, next to the bars round the main screen's circle (on or off, their colours and their strength):
 
 - **Style:** bars (as many as you like, as tall as you like, from the bottom or mirrored round the middle), a ring round the song's picture, a waveform, a kiai fountain of triangles, mania lanes (4K or 7K) with notes falling on the beat, or judgements: every beat scored 300, 100, 50 or miss, with a combo, accuracy and a grade. A beat as loud as the song's usual beats is a 300.
 - **Colours:** the skin's combo colours, the accent colour, or colours taken from the song's picture.
@@ -161,9 +161,11 @@ You can pick one in three places:
 - **The desktop's own settings:** *settings* in the menu, *Skin*.
 - **Files:** double-click an `.osk` file, drop it on the desktop, or run `plectrum skin ~/Downloads/MySkin.osk`.
 
-![The settings: skins, the skin mixer, the pointer and the mods](docs/settings.jpg)
+![The settings, one long page with an icon for each section down the left: the skins, and further down the visualiser for the main circle and for screen 2](docs/settings.jpg)
 
-Getting new skins, from the *Skin* tab:
+The settings are one long page, as in osu!lazer: scroll through it, or click an icon down the left to glide to that section (point at the icons to see their names). The icon of the section you are in lights up.
+
+Getting new skins, under *Skin*:
 
 - **File** adds an `.osk` from your disk. **Link** takes the address of an `.osk` (the link of a download button) and downloads it. **Browse** opens osu!'s skinning forum or the osu! wiki in your browser.
 - **New skins find you:** when an `.osk` lands in your Downloads folder, or osu!lazer exports one, a notification asks *Wear it* or *Try it on*. Turn this off under *Desktop*, *Offer new skins*.
@@ -174,16 +176,16 @@ Skins that osu! already has on this computer (Wine, osu-winello or Lutris) are l
 
 ### Mix skins
 
-The *Mix* tab takes each part from any skin you have: the menu colours, the background, the clock circle, the clock numbers, the pointer, its trail, the hit bursts and grades, the song list, the leave screen, the sounds and the mod icons. A part you pick from another skin is pinned: it stays when you change skin. *Unpin all* goes back to wearing one skin.
+*Mix* takes each part from any skin you have: the menu colours, the background, the clock circle, the clock numbers, the pointer, its trail, the hit bursts and grades, the song list, the leave screen, the sounds and the mod icons. A part you pick from another skin is pinned: it stays when you change skin. *Unpin all* goes back to wearing one skin.
 
 - **Loadouts** save the skin you wear with your mix and your sounds under a name, and *Wear* puts it all back on in one go.
 - **Save as .osk** (or *.osk* next to a loadout) writes your mix as an ordinary osu! skin in your Downloads folder, to use in osu! or to share. It holds only pictures and sounds from the skins you mixed, so the same rules apply to sharing it as to sharing those skins.
 
 ### Sounds and the pointer
 
-- **Sound** tab: for every event (pointing at things, choosing, going back, a window opening, logging in and the rest) pick the skin's sound, Plectrum's own, silence, or any sound in the skin. The play button plays it.
-- **Pointer** tab: its size, whether the skin's pointer turns, and the skin's middle dot. On the desktop the pointer leaves a trail (the skin's own, smoke, a comet, the combo colours, or none, as long or short as you like), and a click shows a ring, the skin's 300, its lighting, or nothing.
-- **Desktop** tab: an accent colour of your own instead of the skin's, and the panel as *slim*, *floating* or a taller *toolbar*.
+- **Sound:** for every event (pointing at things, choosing, going back, a window opening, logging in and the rest) pick the skin's sound, Plectrum's own, silence, or any sound in the skin. The play button plays it.
+- **Pointer:** its size, whether the skin's pointer turns, and the skin's middle dot. On the desktop the pointer leaves a trail (the skin's own, smoke, a comet, the combo colours, or none, as long or short as you like), and a click shows a ring, the skin's 300, its lighting, or nothing.
+- **Desktop:** an accent colour of your own instead of the skin's, and the panel as *slim*, *floating* or a taller *toolbar*.
 
 What a skin changes:
 
@@ -202,7 +204,7 @@ What a skin changes:
 
 ## Mods
 
-osu!'s mods, for the desktop, in the *Mods* tab. Wear as many as you like; their badges sit at the top of the main screen. Easy and Hard Rock, and Nightcore and Daycore, cannot go together.
+osu!'s mods, for the desktop, under *Mods* in the settings. Wear as many as you like; their badges sit at the top of the main screen. Easy and Hard Rock, and Nightcore and Daycore, cannot go together.
 
 | Mod | On the desktop |
 |---|---|
@@ -243,7 +245,7 @@ zsh-syntax-highlighting and zsh-autosuggestions get the skin's colours too, if t
 
 ## Change things
 
-- **Desktop:** *settings* in the menu has six tabs: *Skin*, *Mix*, *Pointer*, *Mods*, *Sound* and *Desktop* (see [Skins](#skins) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
+- **Desktop:** *settings* in the menu is one long page with seven sections: *Skin*, *Mix*, *Visualiser*, *Pointer*, *Mods*, *Sound* and *Desktop* (see [Skins](#skins), [More than one screen](#more-than-one-screen) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
 - **osu!lazer:** `plectrum osu` installs it or brings it up to date (see [Install](#install)).
 - **Sounds:** `plectrum mute`, `plectrum unmute`, `plectrum volume 40` (if your shell cannot find `plectrum`, it is in `~/.local/bin`)
 - **The rest** goes in `~/.config/plectrum/band.conf`. Run `systemctl --user restart plectrum-band` afterwards.
@@ -270,10 +272,13 @@ trail_length = 5        # 1 to 10
 clicks = ring           # ring, hit, light or off
 mods = HD, FL           # any of EZ HR HD FL DT NC DC RX AP
 autopilot = daily       # login, daily or daynight
-day_skin =              # with daynight: pick both in the Mods tab
+day_skin =              # with daynight: pick both under Mods in the settings
 night_skin =
 favourites_only = no    # Autopilot picks only from your favourites
 panel = slim            # slim, floating or toolbar
+vis_circle = yes        # the bars round the main screen's circle
+vis_colours = combo     # combo, accent or picture
+vis_strength = normal   # calm, normal or wild
 watch_downloads = yes   # offer skins that land in Downloads or come from osu!lazer
 ```
 

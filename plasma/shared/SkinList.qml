@@ -17,6 +17,8 @@ Item {
     property string search: ""
     property var added: null                // a skin that just came in from a link: wear it or try it on
     property string drawer: ""              // "link" or "browse": the row under the buttons
+    property bool grow: false               // as tall as all its skins (on a page that scrolls), instead of scrolling itself
+    readonly property real fullHeight: list.y + list.height + 6 * u
     readonly property var found: skins.filter(s => (!favsOnly || favourites.indexOf(s.id) >= 0) && (s.name + " " + s.author).toLowerCase().includes(search.toLowerCase()))
     signal touched
 
@@ -196,8 +198,10 @@ Item {
     }
     ListView {
         id: list
-        anchors { top: trouble.bottom; topMargin: 6 * picker.u; left: parent.left; right: parent.right; bottom: parent.bottom }
-        clip: true
+        anchors { top: trouble.bottom; topMargin: 6 * picker.u; left: parent.left; right: parent.right }
+        height: picker.grow ? contentHeight + (empty.visible ? empty.height + 10 * picker.u : 0) : parent.height - y
+        interactive: !picker.grow
+        clip: !picker.grow
         spacing: 7 * picker.u
         model: picker.found
         boundsBehavior: Flickable.StopAtBounds
@@ -258,6 +262,7 @@ Item {
             }
         }
         Text {
+            id: empty
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             visible: picker.skins.length < 2 || (picker.favsOnly && picker.found.length === 0)
             height: 170 * picker.u

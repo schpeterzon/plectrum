@@ -1,7 +1,8 @@
 import QtQuick
 import "shared"
 
-// Slides in from the left, like osu!'s. Six tabs: skin, mix, pointer, mods, sound, desktop.
+// Slides in from the left, like osu!lazer's settings: the sections' icons down the left side, and every section on one
+// long page. Scroll through it, or press an icon to glide to its section; the icon of the section you are in is lit.
 Item {
     id: panel
     property var look
@@ -11,11 +12,18 @@ Item {
     property bool ownWallpaper: false
     property bool hour12: false
     property bool trail: true
-    property string tab: "skin"
+    property string tab: "skin"             // the section on screen now
     readonly property alias picker: picker
     readonly property var cfg: link.config
     property var mix: ({ parts: {}, sounds: {}, names: {}, loadouts: [], favourites: [], events: {} })
     property var samples: []
+    property var screens: ({})              // screen number -> what it shows and how (the screens tell the daemon)
+    property var screenNos: []              // the other screens, in order: changes only when one comes or goes
+    readonly property var sections: [["skin", "palette", "Skin"], ["mix", "layers", "Mix"], ["visual", "music", "Visualiser"], ["pointer", "pointer", "Pointer"],
+        ["mods", "mods", "Mods"], ["sound", "sound", "Sound"], ["desktop", "desktop", "Desktop"]]
+    readonly property var roles: [["main", "Main menu"], ["songs", "Song select"], ["board", "Leaderboard"], ["visualiser", "Visualiser"], ["results", "Results"],
+        ["clock", "Big clock"], ["playing", "Now playing"], ["calm", "Calm"]]
+    readonly property real side: 84 * u     // the strip of icons
     signal touched
     signal configure(string key, bool value)
     signal system
@@ -26,16 +34,36 @@ Item {
         const s = picker.skins.find(x => x.id === id);
         return s ? s.name : "a skin that is gone";
     }
+    // the section at the top of the page lights its icon; an icon glides the page to its section
+    readonly property var parts: [secSkin, secMix, secVisual, secPointer, secMods, secSound, secDesktop]
+    function follow() {
+        let at = 0;
+        for (let i = 0; i < parts.length; ++i)
+            if (parts[i].y <= page.contentY + page.height * 0.3) at = i;
+        tab = sections[at][0];
+    }
+    function jump(i) {
+        glide.to = i === 0 ? 0 : Math.max(0, Math.min(parts[i].y - 12 * u, page.contentHeight - page.height));
+        glide.restart();
+    }
     Connections {
         target: panel.link
         function onMessage(m) {
             if (m.t === "mix") panel.mix = m;
             else if (m.t === "samples") panel.samples = m.list || [];
             else if (m.t === "exported") note.say(m.error ? m.error : "Saved " + m.file + " in your Downloads", !!m.error);
+            else if (m.t === "screens") {
+                const map = {};
+                (m.list || []).forEach(s => map[s.no] = s);
+                panel.screens = map;
+                const nos = (m.list || []).filter(s => s.role !== "main").map(s => s.no);
+                if (nos.join() !== panel.screenNos.join()) panel.screenNos = nos;
+            }
         }
     }
+    onShownChanged: if (shown) { link.send({ c: "samples" }); link.send({ c: "screens" }); }
 
-    width: 620 * u
+    width: side + 640 * u
     visible: x > -width
     enabled: shown
     Behavior on x { NumberAnimation { duration: 520; easing.type: Easing.OutExpo } }
@@ -44,79 +72,102 @@ Item {
     Rectangle { anchors.left: parent.right; width: 26 * panel.u; height: parent.height; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#70000000" } GradientStop { position: 1; color: "transparent" } } }
     MouseArea { anchors.fill: parent; hoverEnabled: true; onPositionChanged: panel.touched(); onWheel: w => panel.touched() }
 
-    Column {
-        id: head
-        x: 36 * panel.u; y: 28 * panel.u; width: parent.width - 72 * panel.u
-        spacing: 14 * panel.u
-        Text { text: "settings"; font { family: panel.look.font; weight: 700; pixelSize: 46 * panel.u } color: "white" }
-        Row {
-            id: tabs
-            spacing: 6 * panel.u
+    // ------------------------------------------------------------------ the page: every section, one after another
+    Flickable {
+        id: page
+        anchors { fill: parent; leftMargin: panel.side }
+        clip: true
+        contentHeight: body.height + page.height * 0.6        // room for the last section to reach the top
+        boundsBehavior: Flickable.StopAtBounds
+        onContentYChanged: panel.follow()
+        onMovementStarted: { glide.stop(); panel.touched(); }
+        NumberAnimation { id: glide; target: page; property: "contentY"; duration: 650; easing.type: Easing.OutExpo }
+        Column {
+            id: body
+            x: 36 * panel.u; width: page.width - 36 * panel.u - 30 * panel.u
+            Item { width: 1; height: 28 * panel.u }
+            Text { text: "settings"; font { family: panel.look.font; weight: 700; pixelSize: 46 * panel.u } color: "white" }
+            Text { text: "change the way Plectrum behaves"; font { family: panel.look.font; weight: 600; pixelSize: 20 * panel.u } color: panel.look.c.accent }
+            Item { width: 1; height: 26 * panel.u }
+
+            Section {
+                id: secSkin; ui: panel; name: "Skin"; icon: "palette"; first: true; width: body.width
+                SkinList {
+                    id: picker
+                    grow: true
+                    width: parent.width; height: fullHeight
+                    look: panel.look; link: panel.link; u: panel.u
+                    onTouched: panel.touched()
+                }
+            }
+            Section { id: secMix; ui: panel; name: "Mix"; icon: "layers"; width: body.width; Loader { width: parent.width; sourceComponent: mixTab } }
+            Section { id: secVisual; ui: panel; name: "Visualiser"; icon: "music"; width: body.width; Loader { width: parent.width; sourceComponent: visualTab } }
+            Section { id: secPointer; ui: panel; name: "Pointer"; icon: "pointer"; width: body.width; Loader { width: parent.width; sourceComponent: pointerTab } }
+            Section { id: secMods; ui: panel; name: "Mods"; icon: "mods"; width: body.width; Loader { width: parent.width; sourceComponent: modsTab } }
+            Section { id: secSound; ui: panel; name: "Sound"; icon: "sound"; width: body.width; Loader { width: parent.width; sourceComponent: soundTab } }
+            Section { id: secDesktop; ui: panel; name: "Desktop"; icon: "desktop"; width: body.width; Loader { width: parent.width; sourceComponent: desktopTab } }
+        }
+        Rectangle {         // the scroll bar
+            x: page.width - width - 8 * panel.u; y: page.contentY + page.visibleArea.yPosition * page.height
+            width: 5 * panel.u; height: page.visibleArea.heightRatio * page.height; radius: width / 2
+            color: panel.look.c.b2
+        }
+    }
+
+    // ------------------------------------------------------------------ the icons down the side; point at them for names
+    Rectangle {
+        id: strip
+        property bool open: false
+        width: open ? 250 * panel.u : panel.side; height: parent.height
+        Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutExpo } }
+        color: panel.look.c.b6
+        clip: true
+        Rectangle { anchors.left: parent.right; width: 18 * panel.u; height: parent.height; visible: strip.width > panel.side + 1; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#60000000" } GradientStop { position: 1; color: "transparent" } } }
+        HoverHandler { id: stripHover }
+        Timer { interval: 450; running: stripHover.hovered && !strip.open; onTriggered: strip.open = true }
+        Connections { target: stripHover; function onHoveredChanged() { if (!stripHover.hovered) strip.open = false; } }
+        Column {
+            y: 28 * panel.u
+            width: parent.width
             Repeater {
-                model: [["skin", "palette", "Skin"], ["mix", "layers", "Mix"], ["pointer", "pointer", "Pointer"], ["mods", "mods", "Mods"], ["sound", "sound", "Sound"], ["desktop", "desktop", "Desktop"]]
-                Rectangle {
-                    id: tb
+                model: panel.sections
+                MouseArea {
+                    id: sb
                     required property var modelData
                     required property int index
                     readonly property bool on: panel.tab === modelData[0]
-                    width: (head.width - 30 * panel.u) / 6; height: 70 * panel.u; radius: 12 * panel.u
-                    color: on ? panel.look.c.accent : tArea.containsMouse ? panel.look.c.b2 : panel.look.c.b3
-                    Behavior on color { ColorAnimation { duration: 130 } }
+                    width: strip.width; height: 76 * panel.u
+                    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     Accessible.name: modelData[2]
                     Accessible.role: Accessible.PageTab
                     Accessible.selected: on
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 4 * panel.u
-                        Glyph { anchors.horizontalCenter: parent.horizontalCenter; width: 24 * panel.u; name: tb.modelData[1]; ink: tb.on ? "#1a1420" : String(panel.look.c.accent) }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: tb.modelData[2]; font { family: panel.look.font; weight: 700; pixelSize: 15 * panel.u } color: tb.on ? "#1a1420" : "white" }
+                    onEntered: panel.link.sound("hover", index)
+                    onClicked: { panel.link.sound("select", index % 4); panel.jump(index); panel.touched(); }
+                    Rectangle { anchors.fill: parent; color: sb.containsMouse ? panel.look.c.b4 : "transparent" }
+                    Rectangle {     // the lit section: a bar in the accent colour on the left
+                        width: 5 * panel.u; height: sb.on ? parent.height * 0.6 : 0; radius: width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: panel.look.c.accent
+                        Behavior on height { NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
                     }
-                    MouseArea {
-                        id: tArea
-                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onEntered: panel.link.sound("hover", tb.index)
-                        onClicked: {
-                            if (tb.on) return;
-                            panel.link.sound("select", tb.index % 4);
-                            panel.tab = tb.modelData[0];
-                            if (panel.tab === "sound") panel.link.send({ c: "samples" });
-                            panel.touched();
-                        }
+                    Glyph {
+                        x: (panel.side - width) / 2; anchors.verticalCenter: parent.verticalCenter
+                        width: 30 * panel.u; name: sb.modelData[1]
+                        ink: sb.on ? String(panel.look.c.accent) : "#ffffff"
+                        opacity: sb.on || sb.containsMouse ? 1 : 0.55
+                        scale: sb.containsMouse ? 1.12 : 1
+                        Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
+                    }
+                    Text {
+                        x: panel.side; anchors.verticalCenter: parent.verticalCenter
+                        text: sb.modelData[2]
+                        font { family: panel.look.font; weight: 700; pixelSize: 22 * panel.u }
+                        color: sb.on ? panel.look.c.accent : "white"
+                        opacity: strip.width > panel.side + 40 * panel.u ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 200 } }
                     }
                 }
             }
-        }
-    }
-
-    // ------------------------------------------------------------------ skin
-    SkinList {
-        id: picker
-        visible: panel.tab === "skin"
-        anchors { top: head.bottom; topMargin: 18 * panel.u; left: head.left; right: head.right; bottom: parent.bottom; bottomMargin: 26 * panel.u }
-        look: panel.look; link: panel.link; u: panel.u
-        onTouched: panel.touched()
-    }
-
-    // ------------------------------------------------------------------ the other tabs scroll
-    Flickable {
-        id: page
-        visible: panel.tab !== "skin"
-        anchors { top: head.bottom; topMargin: 12 * panel.u; left: head.left; right: head.right; bottom: parent.bottom; bottomMargin: 20 * panel.u }
-        clip: true
-        contentHeight: body.item ? body.item.height + 20 * panel.u : 0
-        boundsBehavior: Flickable.StopAtBounds
-        onMovementStarted: panel.touched()
-        Loader {
-            id: body
-            width: page.width - 18 * panel.u
-            sourceComponent: ({ mix: mixTab, pointer: pointerTab, mods: modsTab, sound: soundTab, desktop: desktopTab })[panel.tab] || null
-            onSourceComponentChanged: page.contentY = 0
-        }
-        Rectangle {         // a scroll bar, when there is more
-            visible: page.contentHeight > page.height
-            x: page.width - width; y: page.contentY + page.visibleArea.yPosition * page.height
-            width: 5 * panel.u; height: page.visibleArea.heightRatio * page.height; radius: width / 2
-            color: panel.look.c.b2
         }
     }
     Rectangle {     // a short note at the bottom (an export finished)
@@ -124,13 +175,51 @@ Item {
         function say(text, bad) { words.text = text; color = bad ? "#a03050" : panel.look.c.b3; up = true; hide.restart(); }
         property bool up: false
         Timer { id: hide; interval: 5000; onTriggered: note.up = false }
-        anchors.horizontalCenter: parent.horizontalCenter
+        x: panel.side + (parent.width - panel.side - width) / 2
         y: up ? parent.height - height - 22 * panel.u : parent.height + 10
         Behavior on y { NumberAnimation { duration: 400; easing.type: Easing.OutExpo } }
-        width: Math.min(parent.width - 60 * panel.u, words.implicitWidth + 50 * panel.u); height: 54 * panel.u; radius: 12 * panel.u
+        width: Math.min(parent.width - panel.side - 60 * panel.u, words.implicitWidth + 50 * panel.u); height: 54 * panel.u; radius: 12 * panel.u
         color: panel.look.c.b3
         visible: y < parent.height
         Text { id: words; anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width - 40 * panel.u); elide: Text.ElideMiddle; textFormat: Text.PlainText; font { family: panel.look.font; weight: 700; pixelSize: 19 * panel.u } color: "white" }
+    }
+
+    // ------------------------------------------------------------------ visualiser: the main screen's bars, and every other screen
+    Component {
+        id: visualTab
+        Column {
+            id: vc
+            spacing: 8 * panel.u
+            Title { ui: panel; icon: "disc"; text: "Round the circle"; hint: "The bars that dance round the main screen's circle while music plays." }
+            Toggle { ui: panel; text: "Bars round the circle"; on: panel.cfg.vis_circle !== false; onFlip: v => panel.set("vis_circle", v) }
+            Chips { ui: panel; text: "Colours"; value: panel.cfg.vis_colours || "combo"; options: [["combo", "The skin's combo"], ["accent", "Accent"], ["picture", "The song's picture"]]; onPick: v => panel.set("vis_colours", v) }
+            Chips { ui: panel; text: "Strength"; value: panel.cfg.vis_strength || "normal"; options: [["calm", "Calm"], ["normal", "Normal"], ["wild", "Wild"]]; onPick: v => panel.set("vis_strength", v) }
+            Repeater {
+                model: panel.screenNos
+                Column {
+                    id: scr
+                    required property int modelData
+                    readonly property var info: panel.screens[modelData] || ({ no: modelData, name: "", role: "calm", conf: {} })
+                    width: vc.width
+                    spacing: 8 * panel.u
+                    topPadding: 10 * panel.u
+                    Title { ui: panel; icon: "desktop"; text: "Screen " + (scr.modelData + 1); hint: scr.info.name ? scr.info.name + ". Right-click that screen to change it there too." : "" }
+                    ScreenOptions {
+                        width: parent.width
+                        ui: panel; conf: scr.info.conf || {}; roles: panel.roles; role: scr.info.role; skins: panel.picker.skins; movable: false
+                        onPut: (key, value) => panel.link.send({ c: "screenset", no: scr.modelData, k: key, v: value })
+                    }
+                }
+            }
+            Text {
+                width: parent.width
+                visible: panel.screenNos.length === 0
+                topPadding: 6 * panel.u
+                text: "With more than one screen, every other screen shows a thing of its own: the song select, a visualiser in one of six styles, your results, a big clock or what is playing. Plug one in and set it up here."
+                wrapMode: Text.Wrap
+                font { family: panel.look.font; weight: 600; pixelSize: 17 * panel.u } color: panel.look.c.dim
+            }
+        }
     }
 
     // ------------------------------------------------------------------ mix
@@ -238,7 +327,7 @@ Item {
         Column {
             id: pc
             spacing: 8 * panel.u
-            Title { ui: panel; icon: "pointer"; text: "Pointer" }
+            Title { ui: panel; icon: "pointer"; text: "Shape and size" }
             Toggle { ui: panel; text: "Pointer from the skin"; on: panel.cfg.skin_cursor !== false; onFlip: v => panel.set("skin_cursor", v) }
             Chips { ui: panel; text: "Size"; value: panel.cfg.cursor_size ?? 0; options: [[0, "As KDE has it"], [24, "Small"], [32, "Medium"], [48, "Large"], [64, "Huge"], [96, "Giant"]]; onPick: v => panel.set("cursor_size", String(v)) }
             Chips { ui: panel; text: "Turning"; value: panel.cfg.cursor_spin || "skin"; options: [["skin", "As the skin says"], ["spin", "Always"], ["still", "Never"]]; onPick: v => panel.set("cursor_spin", v) }
@@ -280,7 +369,7 @@ Item {
                 panel.link.send({ c: "mods", on: next });
             }
             spacing: 8 * panel.u
-            Title { ui: panel; icon: "mods"; text: "Mods"; hint: "osu!'s mods, for the desktop. Wear as many as you like; Easy and Hard Rock, and Nightcore and Daycore, cannot go together." }
+            Text { width: parent.width; bottomPadding: 4 * panel.u; text: "osu!'s mods, for the desktop. Wear as many as you like; Easy and Hard Rock, and Nightcore and Daycore, cannot go together."; wrapMode: Text.Wrap; font { family: panel.look.font; weight: 600; pixelSize: 17 * panel.u } color: panel.look.c.dim }
             Grid {
                 columns: 3
                 spacing: 8 * panel.u
@@ -354,7 +443,7 @@ Item {
                 spacing: 8 * panel.u
                 Title { ui: panel; icon: "dice"; text: "Autopilot" }
                 Chips { ui: panel; text: "A new skin"; value: panel.cfg.autopilot || "daily"; options: [["login", "Every login"], ["daily", "Every day"], ["daynight", "Day and night"]]; onPick: v => panel.set("autopilot", v) }
-                Toggle { ui: panel; text: "Only my favourites"; hint: "Mark them with the heart in the Skin tab"; visible: panel.cfg.autopilot !== "daynight"; on: !!panel.cfg.favourites_only; onFlip: v => panel.set("favourites_only", v) }
+                Toggle { ui: panel; text: "Only my favourites"; hint: "Mark them with the heart under Skin, at the top"; visible: panel.cfg.autopilot !== "daynight"; on: !!panel.cfg.favourites_only; onFlip: v => panel.set("favourites_only", v) }
                 Repeater {
                     model: panel.cfg.autopilot === "daynight" ? [["day_skin", "By day (7 to 19)"], ["night_skin", "By night"]] : []
                     Item {
@@ -381,7 +470,7 @@ Item {
             id: sc
             property string open: ""        // the event whose skin sounds are listed
             spacing: 6 * panel.u
-            Title { ui: panel; icon: "sound"; text: "Sound" }
+            Title { ui: panel; icon: "sound"; text: "Volume" }
             Slide { ui: panel; text: "Desktop sounds"; from: 0; to: 100; step: 1; value: panel.cfg.volume ?? 55; onMoved: v => panel.set("volume", v) }
             Toggle { ui: panel; text: "Mute desktop sounds"; on: panel.link.muted; onFlip: v => panel.link.send({ c: "mute", on: v }) }
             Toggle { ui: panel; text: "Sounds for windows"; on: !!panel.cfg.window_sounds; onFlip: v => panel.set("window_sounds", v) }
@@ -505,7 +594,7 @@ Item {
                 }
             }
             Chips { ui: panel; text: "Panel"; value: panel.cfg.panel || "slim"; options: [["slim", "Slim"], ["floating", "Floating"], ["toolbar", "Toolbar"]]; onPick: v => panel.set("panel", v) }
-            Title { ui: panel; icon: "desktop"; text: "Desktop" }
+            Title { ui: panel; icon: "image"; text: "Wallpaper and clock" }
             Toggle { ui: panel; text: "Show my own wallpaper"; on: panel.ownWallpaper; onFlip: v => panel.configure("ownWallpaper", v) }
             Toggle { ui: panel; text: "12-hour clock"; on: panel.hour12; onFlip: v => panel.configure("hour12", v) }
             Toggle { ui: panel; text: "Offer new skins"; hint: "When an .osk lands in Downloads or osu!lazer exports one, ask whether to wear it"; on: panel.cfg.watch_downloads !== false; onFlip: v => panel.set("watch_downloads", v) }

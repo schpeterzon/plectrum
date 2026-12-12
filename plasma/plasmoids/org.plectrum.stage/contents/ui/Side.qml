@@ -77,6 +77,14 @@ Item {
     }
 
     Look { id: look; skin: side.screenSkin && side.screenLook ? side.screenLook : link.look }
+    // what this screen shows and how, for the desktop's settings, which can change it from the main screen
+    readonly property var report: ({
+        no: side.screenIndex, name: side.screenName, role: side.role,
+        conf: { vis: conf.vis, visCount: conf.visCount, visHeight: conf.visHeight, visMirror: conf.visMirror, visColour: conf.visColour,
+                visStrength: conf.visStrength, visDim: conf.visDim, visBlur: conf.visBlur, maniaKeys: conf.maniaKeys,
+                screenSkin: conf.screenSkin, layout: conf.layout }
+    })
+    onReportChanged: if (link.online) link.send(Object.assign({ c: "screen" }, report))
     Link {
         id: link
         frames: !side.asleep && side.visible && ["calm", "board", "results"].indexOf(side.view) < 0
@@ -98,6 +106,7 @@ Item {
             else if (m.t === "clock" && m.from !== side.screenName) sync.take(m.v);
             else if (m.t === "song") side.spotlight = m.screen === side.screenName;
             else if (m.t === "screenlook" && m.id === side.screenSkin) side.screenLook = m.look;
+            else if (m.t === "screenset" && m.no === side.screenIndex) side.conf[m.k] = m.v;
             else if (m.t === "dim") {
                 if (m.on && m.screen !== side.screenName) side.dimmedBy = m.screen || "?";
                 else if (!m.on && (m.screen || "?") === side.dimmedBy) side.dimmedBy = "";
@@ -107,6 +116,7 @@ Item {
             if (side.screenIndex > 0) send({ c: "panel", screen: side.screenIndex, name: side.screenName });
             side.ask();
             if (side.screenSkin) send({ c: "screenlook", id: side.screenSkin });
+            send(Object.assign({ c: "screen" }, side.report));
         }
     }
     function onBeat(f) {

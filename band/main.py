@@ -78,11 +78,30 @@ DEFAULTS = {
     "favourites_only": "no",    # autopilot picks only from your favourite skins
     "panel": "slim",            # slim, floating or toolbar
     "watch_downloads": "yes",   # offer to wear a skin that lands in Downloads (or osu!lazer's exports)
+    "vis_circle": "yes",        # the main screen: bars round the circle while music plays
+    "vis_colours": "combo",     # their colours: combo, accent or picture (the song's)
+    "vis_strength": "normal",   # calm, normal or wild
 }
 MODS = ("HD", "FL", "NC", "DC", "RX", "HR", "EZ", "DT", "AP")
 CHOICES = {"cursor_spin": ("skin", "spin", "still"), "trail": ("skin", "smoke", "comet", "combo", "off"), "clicks": ("ring", "hit", "light", "off"),
-           "autopilot": ("login", "daily", "daynight"), "panel": ("slim", "floating", "toolbar")}
-SWITCHES = ("skin_cursor", "window_sounds", "volume_scale", "welcome", "cursor_middle", "watch_downloads", "favourites_only")
+           "autopilot": ("login", "daily", "daynight"), "panel": ("slim", "floating", "toolbar"),
+           "vis_colours": ("combo", "accent", "picture"), "vis_strength": ("calm", "normal", "wild")}
+SWITCHES = ("skin_cursor", "window_sounds", "volume_scale", "welcome", "cursor_middle", "watch_downloads", "favourites_only", "vis_circle")
+# what the settings may change on another screen (that screen's own plasmoid settings), and the values each may take
+SCREEN_KEYS = {
+    "role": lambda v: v in ("main", "songs", "board", "visualiser", "results", "clock", "playing", "calm"),
+    "vis": lambda v: v in ("bars", "ring", "wave", "fountain", "mania", "judge"),
+    "visCount": lambda v: isinstance(v, (int, float)) and 8 <= v <= 200,
+    "visHeight": lambda v: isinstance(v, (int, float)) and 0.1 <= v <= 0.9,
+    "visMirror": lambda v: isinstance(v, bool),
+    "visColour": lambda v: v in ("combo", "accent", "picture"),
+    "visStrength": lambda v: v in ("calm", "normal", "wild"),
+    "visDim": lambda v: isinstance(v, (int, float)) and 0 <= v <= 0.95,
+    "visBlur": lambda v: isinstance(v, (int, float)) and 0 <= v <= 1,
+    "maniaKeys": lambda v: v in (4, 7),
+    "screenSkin": lambda v: v == "" or v == "default" or (isinstance(v, str) and len(v) == 10 and all(ch in "0123456789abcdef" for ch in v)),
+    "layout": lambda v: v == "{}",
+}
 # where to find skins, opened in the browser: the official skinning forum and the osu! wiki's page about skins
 BROWSE = {"forum": "https://osu.ppy.sh/community/forums/15", "wiki": "https://osu.ppy.sh/wiki/en/Skinning"}
 SKIN_PY = os.path.join(HOME, "band", "skin.py")
@@ -139,6 +158,7 @@ class Band:
         self.exported = set()           # .osk files we wrote into Downloads: the watcher leaves them alone
         self.prefs_lock = threading.Lock()
         self.pals = {}                  # cover picture -> its colours, for the visualiser
+        self.screens = {}               # screen number -> (the widget there, what it shows and how), for the settings
         self.started = time.monotonic()
         self.last_sound = {}
         self.key = None
@@ -600,6 +620,9 @@ class Band:
 
     # ------------------------------------------------------------ listening
     def on_clients(self):
+        if any(c not in self.wire.clients for c, _ in list(self.screens.values())):
+            self.screens = {n: v for n, v in self.screens.items() if v[0] in self.wire.clients}
+            self.wire.cast(self.screens_message())
         watched = not self.locked and any(c.frames for c in self.wire.clients)
         (self.ears.wanted.set if watched else self.ears.wanted.clear)()
 
@@ -1219,6 +1242,22 @@ class Band:
             self.wire.cast({"t": "clock", "v": float(m.get("v", 0)), "from": str(m.get("screen", ""))})
         elif c == "panel":          # a stage on another screen: give it a slim panel
             threading.Thread(target=self.side_panel, args=(int(m.get("screen", 0)), str(m.get("name", ""))), daemon=True).start()
+        elif c == "screen":         # a screen says what it shows and how
+            try:
+                no = int(m.get("no", -1))
+            except (TypeError, ValueError):
+                no = -1
+            if 0 <= no < 64:
+                conf = m.get("conf") if isinstance(m.get("conf"), dict) else {}
+                self.screens[no] = (client, {"no": no, "name": str(m.get("name", ""))[:80], "role": str(m.get("role", ""))[:20],
+                                             "conf": {k: v for k, v in conf.items() if k in SCREEN_KEYS}})
+                self.wire.cast(self.screens_message())
+        elif c == "screens":
+            client.send(self.screens_message())
+        elif c == "screenset":      # the settings change another screen; that screen applies it to itself
+            k, v = str(m.get("k", "")), m.get("v")
+            if k in SCREEN_KEYS and SCREEN_KEYS[k](v) and isinstance(m.get("no"), int):
+                self.wire.cast({"t": "screenset", "no": m["no"], "k": k, "v": v})
         elif c == "song":           # the song was dragged onto another screen: that one shows it
             self.wire.cast({"t": "song", "screen": str(m.get("screen", ""))})
         elif c == "winddown":
@@ -1262,6 +1301,10 @@ class Band:
         self.mixer.muted = on
         self.save("mute", "yes" if on else "no")
         self.wire.cast(self.config_message())
+
+    def screens_message(self):
+        live = self.wire.clients
+        return {"t": "screens", "list": [info for n, (c, info) in sorted(self.screens.items()) if c in live]}
 
     def config_message(self):
         c = self.cfg
