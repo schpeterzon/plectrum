@@ -54,7 +54,7 @@ SongSelect {
     Timer { id: fading; interval: 700 }
     hint: groups.length ? "Tab: next source · F2: random song" : "F2 for a random song"
     note: rows.length + (rows.length === 1 ? " song" : " songs")
-    empty: !mpv ? "Install mpv to play songs from your Music folder." : text ? "No song matches “" + text + "”." : "Your Music folder is empty. Put some songs in it, or add other folders in ~/.config/plectrum/band.conf."
+    empty: !mpv ? "Install mpv to play songs from your Music folder." : text ? "No song matches “" + text + "”." : "Your Music folder is empty. Put some songs in it, or add another folder in the settings, under Music."
     describe: (m, i) => {
         const r = rows[m.modelData] || { t: "", a: "", src: "" }, away = r.j !== undefined, facts = [];
         const on = !!np && (away ? !np.ours : np.ours) && np.title === r.t;

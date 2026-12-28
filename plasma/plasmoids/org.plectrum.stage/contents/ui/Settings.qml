@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import "shared"
 
 // Slides in from the left, like osu!lazer's settings: the sections' icons down the left side, and every section on one
@@ -17,10 +18,11 @@ Item {
     readonly property var cfg: link.config
     property var mix: ({ parts: {}, sounds: {}, names: {}, loadouts: [], favourites: [], events: {} })
     property var samples: []
+    property var folders: []                // where the songs come from, and how many there are
     property var screens: ({})              // screen number -> what it shows and how (the screens tell the daemon)
     property var screenNos: []              // the other screens, in order: changes only when one comes or goes
     readonly property var sections: [["skin", "palette", "Skin"], ["mix", "layers", "Mix"], ["visual", "music", "Visualiser"], ["pointer", "pointer", "Pointer"],
-        ["mods", "mods", "Mods"], ["sound", "sound", "Sound"], ["desktop", "desktop", "Desktop"]]
+        ["mods", "mods", "Mods"], ["music", "songs", "Music"], ["sound", "sound", "Sound"], ["desktop", "desktop", "Desktop"]]
     readonly property var roles: [["main", "Main menu"], ["songs", "Song select"], ["board", "Leaderboard"], ["visualiser", "Visualiser"], ["results", "Results"],
         ["clock", "Big clock"], ["playing", "Now playing"], ["calm", "Calm"]]
     readonly property real side: 84 * u     // the strip of icons
@@ -34,8 +36,13 @@ Item {
         const s = picker.skins.find(x => x.id === id);
         return s ? s.name : "a skin that is gone";
     }
+    function songsIn(f) {
+        const n = f.songs.toLocaleString(Qt.locale(), "f", 0) + (f.songs === 1 ? " song" : " songs");
+        return (f.looking ? (f.songs ? n + " so far…" : "Looking…") : !f.there ? "Not there right now" : f.songs ? n : "No songs in it")
+            + (f.own ? "" : f.src === "Music" ? "  ·  your Music folder" : "  ·  from " + f.src);
+    }
     // the section at the top of the page lights its icon; an icon glides the page to its section
-    readonly property var parts: [secSkin, secMix, secVisual, secPointer, secMods, secSound, secDesktop]
+    readonly property var parts: [secSkin, secMix, secVisual, secPointer, secMods, secMusic, secSound, secDesktop]
     function follow() {
         let at = 0;
         for (let i = 0; i < parts.length; ++i)
@@ -51,6 +58,7 @@ Item {
         function onMessage(m) {
             if (m.t === "mix") panel.mix = m;
             else if (m.t === "samples") panel.samples = m.list || [];
+            else if (m.t === "folders") panel.folders = m.list || [];
             else if (m.t === "exported") note.say(m.error ? m.error : "Saved " + m.file + " in your Downloads", !!m.error);
             else if (m.t === "screens") {
                 const map = {};
@@ -61,7 +69,8 @@ Item {
             }
         }
     }
-    onShownChanged: if (shown) { link.send({ c: "samples" }); link.send({ c: "screens" }); }
+    onShownChanged: if (shown) { link.send({ c: "samples" }); link.send({ c: "screens" }); link.send({ c: "folders" }); }
+    onTabChanged: if (shown && tab === "music") link.send({ c: "folders", rescan: true });     // a drive may have come or gone
 
     width: side + 640 * u
     visible: x > -width
@@ -104,6 +113,7 @@ Item {
             Section { id: secVisual; ui: panel; name: "Visualiser"; icon: "music"; width: body.width; Loader { width: parent.width; sourceComponent: visualTab } }
             Section { id: secPointer; ui: panel; name: "Pointer"; icon: "pointer"; width: body.width; Loader { width: parent.width; sourceComponent: pointerTab } }
             Section { id: secMods; ui: panel; name: "Mods"; icon: "mods"; width: body.width; Loader { width: parent.width; sourceComponent: modsTab } }
+            Section { id: secMusic; ui: panel; name: "Music"; icon: "songs"; width: body.width; Loader { width: parent.width; sourceComponent: musicTab } }
             Section { id: secSound; ui: panel; name: "Sound"; icon: "sound"; width: body.width; Loader { width: parent.width; sourceComponent: soundTab } }
             Section { id: secDesktop; ui: panel; name: "Desktop"; icon: "desktop"; width: body.width; Loader { width: parent.width; sourceComponent: desktopTab } }
         }
@@ -460,6 +470,83 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ music: the folders the music menu plays from
+    Component {
+        id: musicTab
+        Column {
+            id: muc
+            property string asked: ""       // the folder the daemon is looking for now
+            readonly property bool looking: asked !== "" && where.text.trim() === asked.trim()
+            function ask(path) {
+                if (!path || path === asked || !panel.link.online) return;
+                asked = path;
+                panel.link.send({ c: "folder", "do": "add", path: path });
+            }
+            spacing: 8 * panel.u
+            Connections {
+                target: panel.link
+                function onMessage(m) {
+                    if (m.t !== "folder") return;
+                    if (m.error) note.say(m.error, true);
+                    else if (where.text.trim() === m.path.trim()) where.text = "";
+                    if (m.path === muc.asked) muc.asked = "";
+                }
+                function onOnlineChanged() { muc.asked = ""; }      // a daemon that went away does not answer any more
+            }
+            Title { ui: panel; icon: "folder"; text: "Folders with songs"; hint: "The music menu has every song in these folders, and in the folders inside them." }
+            Repeater {
+                model: panel.folders.length         // not the list itself: the rows stay while their songs are counted
+                Rectangle {
+                    id: fo
+                    required property int index
+                    readonly property var it: panel.folders[index] || { path: "", src: "Music", songs: 0, there: true, looking: false, own: false }
+                    width: muc.width; height: 66 * panel.u; radius: 10 * panel.u
+                    color: panel.look.c.b4
+                    Column {
+                        x: 18 * panel.u; anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - x - (off.visible ? off.width + 18 * panel.u : x)
+                        Text { width: parent.width; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: fo.it.path; font { family: panel.look.font; weight: 700; pixelSize: 20 * panel.u } color: "white" }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: panel.songsIn(fo.it); font { family: panel.look.font; weight: 600; pixelSize: 16 * panel.u } color: panel.look.c.dim }
+                    }
+                    Pill {
+                        id: off
+                        visible: fo.it.own
+                        anchors { right: parent.right; rightMargin: 6 * panel.u; verticalCenter: parent.verticalCenter }
+                        ui: panel; icon: "trash"; text: ""; height: 44 * panel.u; tone: 2
+                        Accessible.name: "Take " + fo.it.path + " off the list"
+                        onClicked: panel.link.send({ c: "folder", "do": "remove", path: fo.it.path })
+                    }
+                }
+            }
+            Row {
+                spacing: 8 * panel.u
+                Rectangle {
+                    width: muc.width - more.width - pick.width - 16 * panel.u; height: 48 * panel.u; radius: 10 * panel.u
+                    color: panel.look.c.b6
+                    TextInput {
+                        id: where
+                        anchors { fill: parent; leftMargin: 16 * panel.u; rightMargin: 16 * panel.u }
+                        verticalAlignment: TextInput.AlignVCenter
+                        font { family: panel.look.font; weight: 600; pixelSize: 19 * panel.u }
+                        color: "white"; selectionColor: panel.look.c.accent; clip: true
+                        onTextEdited: panel.touched()
+                        onAccepted: muc.ask(text.trim())
+                        Text { visible: !parent.text; anchors.verticalCenter: parent.verticalCenter; text: "a folder, like /mnt/music"; font: parent.font; color: "#80ffffff" }
+                    }
+                }
+                Pill { id: more; ui: panel; icon: "plus"; text: muc.looking && !soon.running ? "Looking…" : "Add"; strong: true; enabled: panel.link.online && where.text.trim() !== "" && !muc.looking; onClicked: muc.ask(where.text.trim()) }
+                Pill { id: pick; ui: panel; icon: "folder"; text: "Choose…"; tone: 1; onClicked: choose.open() }
+            }
+            FolderDialog {
+                id: choose
+                title: "Choose a folder with songs"
+                onAccepted: { where.text = decodeURIComponent(String(selectedFolder).replace(/^file:\/\//, "")); muc.ask(where.text); }
+            }
+            Timer { id: soon; interval: 300; running: muc.asked !== "" }        // most folders answer at once: no need to say anything
+            Timer { interval: 5000; repeat: true; running: choose.visible; onTriggered: panel.touched() }       // the settings stay open behind the dialog
         }
     }
 
