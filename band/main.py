@@ -11,9 +11,11 @@ Run without arguments it is the daemon (started by plectrum-band.service). Other
     plectrum status
 """
 import configparser
+import errno
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -148,6 +150,8 @@ class Band:
 
         os.makedirs(RUNTIME, mode=0o700, exist_ok=True)
         self.cfgfile = os.path.join(CONF, "band.conf")
+        self.cfg_lock = threading.RLock()       # settings are saved from more than one thread
+        self.folders_lock = threading.Lock()
         self.cfg = self.read_config()
 
         self.inst = Instrument()
@@ -184,15 +188,14 @@ class Band:
         self.house = {"path": house, "title": "Open Tuning", "artist": "Plectrum",
                       "album": "Plectrum", "len": 107, "key": (9, "minor")} if os.path.exists(house) else None
         music = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) or os.path.expanduser("~/Music")
-        folders = [f for f in dict.fromkeys([music] + self.cfg["music"].split(";")) if f.strip()]
         if os.path.realpath(music) == os.path.realpath(os.path.expanduser("~")):    # unset xdg dir means $HOME
-            folders = folders[1:]
-        folders = [(f.strip(), "Music") for f in folders]
+            music = ""
+        self.music, self.their_folders = music, []
         self.others = self.cfg.getboolean("other_apps")
         if self.others:
             from sources import folders as other_folders
-            folders += other_folders()
-        self.lib = Library(folders, self.send_library)
+            self.their_folders = other_folders()
+        self.lib = Library(self.song_folders(), self.send_library, self.tell_folders)
         from sources import Heard, SpotifyRecent
         self.heard, self.last_heard = Heard(), None
         self.spotify = SpotifyRecent(self.send_library)
@@ -217,7 +220,7 @@ class Band:
 
     def read_config(self):
         """A typo in band.conf must not silence the desktop."""
-        cp = configparser.ConfigParser(inline_comment_prefixes=("#",))
+        cp = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#",))     # a % is a %: folders may have one
         cp.read_dict({"band": DEFAULTS})
         try:
             cp.read(self.cfgfile)
@@ -1006,13 +1009,67 @@ class Band:
                 traceback.print_exc()
 
     def send_library(self, client=None):
-        ours = self.juke.queue()[:5000]
+        ours = self.juke.queue()
         away = (self.heard.items + self.spotify.items) if self.others else []
         self.listed = (ours, away)
         msg = {"t": "lib", "mpv": self.juke.available, "shuffle": self.juke.shuffle,
                "tracks": [[t["title"], t["artist"], t["len"], t.get("src") or "Music"] for t in ours],
                "away": [[a["title"], a["artist"], a["app"], a["art"], a["icon"], a["when"]] for a in away]}
         client.send(msg) if client else (self.wire.cast(msg), self.wire.cast(self.stats_message()), self.wire.cast(self.next_message()))
+
+    def own_folders(self):
+        """The folders with songs that were added to your Music folder, in the settings or in band.conf."""
+        return [f for f in dict.fromkeys(f.strip() for f in self.cfg["music"].split(";")) if f]
+
+    def song_folders(self):
+        """[(folder, label)] for the library: your Music folder, the ones you added, and those of your other apps."""
+        return [(f, "Music") for f in dict.fromkeys([self.music] + self.own_folders()) if f] + self.their_folders
+
+    def tell_folders(self, client=None):
+        """Where the songs come from and how many there are, for the settings."""
+        with self.folders_lock:         # one at a time, or an older count could arrive last
+            client.send(self.folders_message()) if client else self.wire.cast(self.folders_message())
+
+    def folders_message(self):
+        own, new = self.own_folders(), {"songs": 0, "there": True, "looking": True}
+        return {"t": "folders", "list": [dict(self.lib.state.get(f, new), path=f, src=label, own=label == "Music" and f in own)
+                                         for f, label in self.lib.folders]}
+
+    def music_folder(self, client, do, path):
+        """Adds a folder with songs, or takes it off the list again. In its own thread: a network drive may take its time to answer."""
+        def no(why):
+            self.sound("error")
+            client.send({"t": "folder", "path": path, "error": why})
+
+        new, spot = path, None
+        if do == "add":
+            from library import folder_id
+            from sources import _uri_path
+            new = os.path.expanduser(_uri_path(path))
+            new = new.rstrip("/") or new[:1]
+            if not os.path.isabs(new):
+                return no("Write the whole path, like /mnt/music")
+            if re.search(r";|\s#|[\x00-\x1f]", new):       # band.conf would read something else back
+                return no("Folders with ; or # in their name do not work")
+            try:
+                spot = folder_id(new)
+            except OSError as e:
+                return no({errno.ENOENT: f"There is no folder {new}", errno.ENOTDIR: f"{new} is not a folder",
+                           errno.EACCES: f"You may not look in {new}"}.get(e.errno, f"{new}: {e.strerror}"))
+        with self.cfg_lock:
+            before, own = self.cfg["music"], self.own_folders()
+            if do == "add" and any(f and (f == new or self.lib.ids.get(f) == spot) for f in [self.music] + own):
+                return no("That folder is in the list already")
+            own = own + [new] if do == "add" else [f for f in own if f != new]
+            try:
+                self.save("music", ";".join(own))
+            except OSError as e:
+                self.cfg["music"] = before
+                return no(f"Cannot save band.conf: {e.strerror}")
+            self.lib.look_in(self.song_folders())
+        self.tell_folders()
+        if do == "add":
+            client.send({"t": "folder", "path": path})      # found it
 
     def next_message(self):
         """Up next in Plectrum's own player, for the song select on a second screen."""
@@ -1204,6 +1261,12 @@ class Band:
                 self.lib.scan()
                 if self.others:
                     self.spotify.refresh()
+        elif c == "folders":        # the settings show where the songs come from
+            self.tell_folders(client)
+            if m.get("rescan"):
+                self.lib.scan()
+        elif c == "folder" and m.get("do") in ("add", "remove"):
+            threading.Thread(target=self.music_folder, args=(client, m["do"], str(m.get("path", ""))[:4096]), daemon=True).start()
         elif c == "away":
             j, away = int(m.get("j", -1)), self.listed[1]
             if 0 <= j < len(away):
@@ -1346,18 +1409,19 @@ class Band:
         self.wire.cast(self.config_message())
 
     def save(self, key, value):
-        self.cfg[key] = value
-        own = configparser.ConfigParser(inline_comment_prefixes=("#",))
-        try:
-            own.read(self.cfgfile)
-        except configparser.Error:
-            return                      # leave a file we cannot read alone
-        if not own.has_section("band"):
-            own.add_section("band")
-        own["band"][key] = value
-        os.makedirs(CONF, exist_ok=True)
-        with open(self.cfgfile, "w") as f:
-            own.write(f)
+        with self.cfg_lock:
+            self.cfg[key] = value
+            own = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#",))
+            try:
+                own.read(self.cfgfile)
+            except configparser.Error:
+                return                      # leave a file we cannot read alone
+            if not own.has_section("band"):
+                own.add_section("band")
+            own["band"][key] = value
+            os.makedirs(CONF, exist_ok=True)
+            with open(self.cfgfile, "w") as f:
+                own.write(f)
 
     # ------------------------------------------------------------ D-Bus (widgets, KWin script and CLI)
     def on_call(self, _c, _s, _p, _i, method, args, inv):

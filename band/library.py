@@ -207,11 +207,24 @@ def art_for(path):
     return os.path.join(folder, pics[0]) if pics else None
 
 
+def folder_id(path):
+    """Which folder this is, whatever name it goes by (a link, a bind mount). Opening it also wakes a drive that mounts itself."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        st = os.fstat(fd)
+        return st.st_dev, st.st_ino
+    finally:
+        os.close(fd)
+
+
 class Library:
-    def __init__(self, folders, on_update):
-        """folders: [(path, label)], label says where a song came from ("Music", "osu!", "Elisa"...)"""
-        self.folders, self.on_update = folders, on_update
+    def __init__(self, folders, on_update, on_scan=lambda: None):
+        """folders: [(path, label)], label says where a song came from ("Music", "osu!", "Elisa"...)
+        on_update: there are other songs now; on_scan: more is known about the folders (state)"""
+        self.folders, self.on_update, self.on_scan = folders, on_update, on_scan
         self.tracks = []
+        self.state = {}                 # folder -> {"songs": how many, "there": it can be opened, "looking": not through it yet}
+        self.ids = {}                   # folder -> its folder_id
         self.scanning = threading.Lock()
         self.file = os.path.join(CACHE, "library.json")
         try:
@@ -224,18 +237,44 @@ class Library:
         if self.scanning.acquire(blocking=False):
             threading.Thread(target=self._scan_once, daemon=True, name="library").start()
 
+    def look_in(self, folders):
+        """These folders from now on. A scan that is under way starts over with them."""
+        self.folders = folders
+        self.scan()
+
     def _scan_once(self):
         try:
-            self._scan()
+            done = self._scan()
         finally:
             self.scanning.release()
+        if self.folders is not done:
+            self.scan()
 
     def _scan(self):
-        found, seen, told = [], {}, time.monotonic()
-        for root, label in self.folders:
-            for folder, dirs, files in os.walk(os.path.expanduser(root)):
+        """Returns the folders it was about: there may be others by now."""
+        folders, found, seen, told = self.folders, [], {}, time.monotonic()
+        been, bare = {}, []                 # folder_id -> folder; the folders without a song in them
+        for root, label in folders:
+            top, songs = os.path.expanduser(root), 0
+            try:
+                self.ids[root] = spot = folder_id(top)
+            except OSError:                 # a drive that is not plugged in, a network that is down
+                self.state[root] = {"songs": 0, "there": False, "looking": False}
+                bare.append(top)
+                continue
+            if spot in been:                # the same folder under another name
+                self.state[root] = self.state[been[spot]]
+                continue
+            been[spot] = root
+            if not self.state.get(root, {}).get("songs"):       # new, or back again: count along
+                self.state[root] = {"songs": 0, "there": True, "looking": True}
+                self.on_scan()
+            for folder, dirs, files in os.walk(top):
                 dirs[:] = sorted(d for d in dirs if not d.startswith("."))
                 for n in sorted(files):
+                    if self.folders is not folders:         # changed meanwhile: start over, with the tags read so far
+                        self.known.update(seen)
+                        return folders
                     if os.path.splitext(n)[1].lower() not in AUDIO or len(found) >= 30000:
                         continue
                     path = os.path.join(folder, n)
@@ -245,6 +284,7 @@ class Library:
                         continue
                     if st.st_size < 120_000:        # sound effects, not songs
                         continue
+                    songs += 1
                     if path in seen:            # two sources share a folder
                         continue
                     old = self.known.get(path)
@@ -252,15 +292,28 @@ class Library:
                         dict(describe(path), mtime=int(st.st_mtime))
                     seen[path] = info
                     found.append(dict(info, src=label))
-                    if time.monotonic() - told > 2 and len(found) > len(self.tracks):
+                    if time.monotonic() - told > 2:
                         told = time.monotonic()
-                        self._publish(found)
+                        if len(found) > len(self.tracks) * 1.2:     # the longer the list, the rarer: the desktop reads all of it each time
+                            self._publish(found)
+                        if self.state[root]["looking"]:
+                            self.state[root] = {"songs": songs, "there": True, "looking": True}
+                            self.on_scan()
+            self.state[root] = {"songs": songs, "there": True, "looking": False}
+            if not songs:
+                bare.append(top)
         self._publish(found)
+        self.state = {root: self.state[root] for root, _ in folders}
+        self.on_scan()
+        # no songs there may only mean the drive is not mounted yet: keep their tags, reading them all again takes minutes
+        away = tuple(os.path.join(top, "") for top in bare)
+        seen.update((path, info) for path, info in self.known.items() if path.startswith(away))
         self.known = seen
         os.makedirs(CACHE, exist_ok=True)
         with open(self.file + ".tmp", "w") as f:
             json.dump(seen, f)
         os.replace(self.file + ".tmp", self.file)
+        return folders
 
     def _publish(self, found):
         tracks = sorted(found, key=lambda t: (t["artist"].lower(), t["album"].lower(), t["path"]))
