@@ -111,7 +111,10 @@ mkdir -p "$HOME_P" "$CONF/plectrum" "$CONF/systemd/user" "$CONF/autostart" "$HOM
 put() { rm -rf "$2/$(basename "$1")"; cp -r "$1" "$2/"; }
 for d in band music shell; do put $d "$HOME_P"; done
 rm -rf "$HOME_P/band/__pycache__"
-cp lib.sh apply.sh uninstall.sh osu.sh "$HOME_P/"
+cp lib.sh apply.sh uninstall.sh osu.sh update.sh "$HOME_P/"; cp site/install.sh "$HOME_P/get.sh"
+# which Plectrum this is, so the settings can tell when there is a newer one: a download has its commit in the file `commit`, a clone asks git
+commit=$(cat commit); case $commit in *[!0-9a-f]*) commit=$(git rev-parse HEAD 2>/dev/null || true) ;; esac
+printf 'repo=%s\nref=%s\ncommit=%s\n' "${PLECTRUM_REPO:-schpeterzon/plectrum}" "${PLECTRUM_REF:-main}" "$commit" >"$HOME_P/version"
 install -m755 plectrum "$HOME/.local/bin/plectrum"
 
 for p in plasma/plasmoids/*; do
@@ -133,6 +136,7 @@ else cp band/plectrum-band.service "$CONF/systemd/user/"; fi
 # double-click an .osk file to wear it
 mkdir -p "$DATA/mime/packages" "$DATA/applications"
 cp theme/plectrum-osk.xml "$DATA/mime/packages/"; sed "s#@HOME@#$HOME#" theme/plectrum-skin.desktop >"$DATA/applications/plectrum-skin.desktop"
+sed "s#@HOME_P@#$HOME_P#" theme/plectrum-update.desktop >"$DATA/applications/plectrum-update.desktop"      # the settings' Update button
 update-mime-database "$DATA/mime" >/dev/null 2>&1 || true; update-desktop-database "$DATA/applications" >/dev/null 2>&1 || true
 [ -z "$skin" ] || (cd / && python3 "$HOME_P/band/skin.py" use "$skin" >/dev/null) || say "That skin did not work, so you get the standard one."
 

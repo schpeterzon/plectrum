@@ -1,2 +1,5 @@
 # Only the README on GitHub shows these, so the installer does not download them.
 docs/previews export-ignore
+
+# GitHub writes the commit into this file of every download: install.sh notes it, so the settings can tell when there is a newer one
+/commit export-subst

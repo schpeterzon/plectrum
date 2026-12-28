@@ -41,7 +41,7 @@ Item {
             width: parent.width
             spacing: 10 * res.u
             Text { text: "results"; font { family: res.look.font; weight: 700; pixelSize: 64 * res.u } color: "white" }
-            Text { text: Qt.formatDate(new Date(), "dddd d MMMM").toLowerCase(); font { family: res.look.font; weight: 600; pixelSize: 24 * res.u } color: res.look.c.dim }
+            Text { text: new Date().toLocaleDateString(res.look.words, "dddd d MMMM").toLowerCase(); font { family: res.look.font; weight: 600; pixelSize: 24 * res.u } color: res.look.c.dim }
             Item { width: 1; height: 10 * res.u }
             Repeater {
                 model: [

@@ -19,6 +19,7 @@ Item {
     property var mix: ({ parts: {}, sounds: {}, names: {}, loadouts: [], favourites: [], events: {} })
     property var samples: []
     property var folders: []                // where the songs come from, and how many there are
+    property var update: ({ state: "", busy: false, have: "", count: 0, news: [] })       // is there a newer Plectrum?
     property var screens: ({})              // screen number -> what it shows and how (the screens tell the daemon)
     property var screenNos: []              // the other screens, in order: changes only when one comes or goes
     readonly property var sections: [["skin", "palette", "Skin"], ["mix", "layers", "Mix"], ["visual", "music", "Visualiser"], ["pointer", "pointer", "Pointer"],
@@ -59,6 +60,8 @@ Item {
             if (m.t === "mix") panel.mix = m;
             else if (m.t === "samples") panel.samples = m.list || [];
             else if (m.t === "folders") panel.folders = m.list || [];
+            else if (m.t === "update") panel.update = m;
+            else if (m.t === "updating") note.say(m.ok ? "The update runs in a terminal window" : "No terminal opened. Run this in one:  plectrum update", !m.ok);
             else if (m.t === "exported") note.say(m.error ? m.error : "Saved " + m.file + " in your Downloads", !!m.error);
             else if (m.t === "screens") {
                 const map = {};
@@ -69,7 +72,7 @@ Item {
             }
         }
     }
-    onShownChanged: if (shown) { link.send({ c: "samples" }); link.send({ c: "screens" }); link.send({ c: "folders" }); }
+    onShownChanged: if (shown) { link.send({ c: "samples" }); link.send({ c: "screens" }); link.send({ c: "folders" }); link.send({ c: "update" }); }
     onTabChanged: if (shown && tab === "music") link.send({ c: "folders", rescan: true });     // a drive may have come or gone
 
     width: side + 640 * u
@@ -98,6 +101,29 @@ Item {
             Text { text: "settings"; font { family: panel.look.font; weight: 700; pixelSize: 46 * panel.u } color: "white" }
             Text { text: "change the way Plectrum behaves"; font { family: panel.look.font; weight: 600; pixelSize: 20 * panel.u } color: panel.look.c.accent }
             Item { width: 1; height: 26 * panel.u }
+            Rectangle {     // a newer Plectrum on GitHub
+                visible: panel.update.state === "new"
+                width: body.width; height: fresh.height + 32 * panel.u; radius: 12 * panel.u
+                color: panel.look.c.b4
+                border { width: 2 * panel.u; color: panel.look.c.accent }
+                Column {
+                    id: fresh
+                    x: 24 * panel.u; width: parent.width - 42 * panel.u
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 5 * panel.u
+                    Item {
+                        width: parent.width; height: get.height + 4 * panel.u
+                        Text { anchors { left: parent.left; right: get.left; verticalCenter: get.verticalCenter } elide: Text.ElideRight; text: "A newer Plectrum is out"; font { family: panel.look.font; weight: 700; pixelSize: 24 * panel.u } color: "white" }
+                        Pill { id: get; ui: panel; strong: true; icon: "download"; text: "Update"; anchors.right: parent.right; onClicked: panel.link.send({ c: "update", do: "get" }) }
+                    }
+                    Repeater {
+                        model: panel.update.news
+                        Text { required property string modelData; width: fresh.width; text: "·  " + modelData; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; font { family: panel.look.font; weight: 600; pixelSize: 17 * panel.u } color: panel.look.c.dim }
+                    }
+                    Text { visible: panel.update.news.length > 0 && panel.update.count > panel.update.news.length; text: "and more"; font { family: panel.look.font; weight: 600; pixelSize: 17 * panel.u } color: panel.look.c.dim }
+                }
+            }
+            Item { visible: panel.update.state === "new"; width: 1; height: 26 * panel.u }
 
             Section {
                 id: secSkin; ui: panel; name: "Skin"; icon: "palette"; first: true; width: body.width
@@ -685,6 +711,20 @@ Item {
             Toggle { ui: panel; text: "Show my own wallpaper"; on: panel.ownWallpaper; onFlip: v => panel.configure("ownWallpaper", v) }
             Toggle { ui: panel; text: "12-hour clock"; on: panel.hour12; onFlip: v => panel.configure("hour12", v) }
             Toggle { ui: panel; text: "Offer new skins"; hint: "When an .osk lands in Downloads or osu!lazer exports one, ask whether to wear it"; on: panel.cfg.watch_downloads !== false; onFlip: v => panel.set("watch_downloads", v) }
+            Title {
+                ui: panel; icon: "download"; text: "Updates"
+                hint: {
+                    const up = panel.update, mine = up.have ? "You have version " + up.have + ". " : "";
+                    return up.busy ? mine + "Asking GitHub…" : up.state === "new" ? mine + "There is a newer one." : up.state === "current" ? mine + "That is the newest."
+                        : up.state === "offline" ? mine + "GitHub did not answer." : up.state === "unsure" ? "Nobody noted which version this is. Update once and it shows here." : mine;
+                }
+            }
+            Row {
+                spacing: 10 * panel.u
+                Pill { ui: panel; visible: panel.update.state === "new" || panel.update.state === "unsure"; strong: true; icon: "download"; text: "Update"; onClicked: panel.link.send({ c: "update", do: "get" }) }
+                Pill { ui: panel; enabled: !panel.update.busy; icon: "restart"; text: "Look now"; onClicked: panel.link.send({ c: "update", do: "look" }) }
+            }
+            Toggle { ui: panel; text: "Look for updates at login"; hint: "Asks GitHub, and shows a button at the top of the settings when there is a newer Plectrum. Nothing is installed by itself."; on: panel.cfg.update_check !== false; onFlip: v => panel.set("update_check", v) }
             Item { width: 1; height: 6 * panel.u }
             Rectangle {
                 width: parent.width; height: 58 * panel.u; radius: 12 * panel.u

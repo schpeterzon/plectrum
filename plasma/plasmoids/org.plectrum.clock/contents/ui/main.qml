@@ -22,9 +22,9 @@ PlasmoidItem {
         const m = Math.max(0, Math.floor((now.getTime() / 1000 - since) / 60)), h = Math.floor(m / 60);
         return "running " + (h ? h + "h " + String(m % 60).padStart(2, "0") + "m" : m + "m");
     }
-    function day(d) { return (Qt.locale().dayName(d.getDay(), Locale.LongFormat) + " " + d.getDate() + " " + Qt.locale().standaloneMonthName(d.getMonth(), Locale.LongFormat)).toLowerCase(); }
+    function day(d) { return d.toLocaleDateString(theme.words, "dddd d MMMM").toLowerCase(); }
 
-    toolTipMainText: Qt.formatDate(now, Qt.locale().dateFormat(Locale.LongFormat))
+    toolTipMainText: now.toLocaleDateString(theme.words, "dddd d MMMM yyyy")
     toolTipSubText: running()
     preferredRepresentation: compactRepresentation
 
@@ -221,7 +221,7 @@ PlasmoidItem {
                 Text {
                     id: name
                     anchors.centerIn: parent
-                    text: Qt.locale().standaloneMonthName(full.month, Locale.LongFormat).toLowerCase() + " " + full.year
+                    text: theme.words.standaloneMonthName(full.month, Locale.LongFormat).toLowerCase() + " " + full.year
                     font { family: theme.font; weight: 700; pixelSize: full.g * 1.15 }
                     color: title.off && title.containsMouse ? theme.c.accent : "white"
                 }
@@ -237,7 +237,7 @@ PlasmoidItem {
                     required property int index
                     readonly property int wd: (full.firstDay + index) % 7
                     width: grid.cell; horizontalAlignment: Text.AlignHCenter
-                    text: Qt.locale().dayName(wd, Locale.ShortFormat).toLowerCase()
+                    text: theme.words.dayName(wd, Locale.ShortFormat).toLowerCase()
                     font { family: theme.font; weight: 700; pixelSize: full.g * 0.72 }
                     color: wd === 0 || wd === 6 ? theme.combo(1) : theme.c.dim
                 }

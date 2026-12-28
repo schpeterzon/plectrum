@@ -44,7 +44,7 @@ Item {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: (big.hour12 ? Qt.formatTime(big.now, "ap").toLowerCase() + "  ·  " : "") + Qt.formatDate(big.now, "dddd d MMMM").toLowerCase()
+                text: (big.hour12 ? Qt.formatTime(big.now, "ap").toLowerCase() + "  ·  " : "") + big.now.toLocaleDateString(big.look.words, "dddd d MMMM").toLowerCase()
                 font { family: big.look.font; weight: 700; pixelSize: face.d * 0.05 } color: big.look.c.dim
             }
         }

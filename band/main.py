@@ -83,12 +83,13 @@ DEFAULTS = {
     "vis_circle": "yes",        # the main screen: bars round the circle while music plays
     "vis_colours": "combo",     # their colours: combo, accent or picture (the song's)
     "vis_strength": "normal",   # calm, normal or wild
+    "update_check": "yes",      # ask GitHub at login whether there is a newer Plectrum
 }
 MODS = ("HD", "FL", "NC", "DC", "RX", "HR", "EZ", "DT", "AP")
 CHOICES = {"cursor_spin": ("skin", "spin", "still"), "trail": ("skin", "smoke", "comet", "combo", "off"), "clicks": ("ring", "hit", "light", "off"),
            "autopilot": ("login", "daily", "daynight"), "panel": ("slim", "floating", "toolbar"),
            "vis_colours": ("combo", "accent", "picture"), "vis_strength": ("calm", "normal", "wild")}
-SWITCHES = ("skin_cursor", "window_sounds", "volume_scale", "welcome", "cursor_middle", "watch_downloads", "favourites_only", "vis_circle")
+SWITCHES = ("skin_cursor", "window_sounds", "volume_scale", "welcome", "cursor_middle", "watch_downloads", "favourites_only", "vis_circle", "update_check")
 # what the settings may change on another screen (that screen's own plasmoid settings), and the values each may take
 SCREEN_KEYS = {
     "role": lambda v: v in ("main", "songs", "board", "visualiser", "results", "clock", "playing", "calm"),
@@ -209,6 +210,8 @@ class Band:
         self.wire = Wire(self.on_message, self.on_clients)
         from board import Board
         self.board = Board(os.path.join(STATE, "apps.json"), lambda: self.wire.cast(self.board.message()))
+        from update import Updates
+        self.updates = Updates(HOME, lambda: self.cfg.getboolean("update_check"), self.wire.cast)
         self.pointer = ""               # the screen the pointer is on, as KWin names it
         self.panel_lock = threading.Lock()
 
@@ -240,7 +243,7 @@ class Band:
         for t in (self.mixer, self.ears, self.wire):
             t.start()
         for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps, self.art_worker, self.follow_chart, self.count_time, self.board.run,
-                   self.watch_skins, self.follow_shell):
+                   self.watch_skins, self.follow_shell, self.updates.at_login):
             threading.Thread(target=fn, daemon=True, name=fn.__name__).start()
         self.lib.scan()
         self.greet()
@@ -1267,6 +1270,12 @@ class Band:
                 self.lib.scan()
         elif c == "folder" and m.get("do") in ("add", "remove"):
             threading.Thread(target=self.music_folder, args=(client, m["do"], str(m.get("path", ""))[:4096]), daemon=True).start()
+        elif c == "update":         # the settings: is there a newer Plectrum? (do: look now, or get it)
+            if m.get("do") == "get":
+                threading.Thread(target=lambda: client.send({"t": "updating", "ok": self.updates.start()}), daemon=True).start()
+            else:
+                client.send(self.updates.message())
+                self.updates.look(now=m.get("do") == "look")
         elif c == "away":
             j, away = int(m.get("j", -1)), self.listed[1]
             if 0 <= j < len(away):
