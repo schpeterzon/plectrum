@@ -194,7 +194,7 @@ PlasmoidItem {
                         width: (viz.width - 39 * viz.spacing) / 40
                         height: Math.max(width * 0.6, viz.height * viz.levels[index])
                         radius: width / 2
-                        color: theme.combo(Math.floor(index / 10))
+                        color: { const a = theme.c.accent, t = index / 39; return t < 0.5 ? Qt.darker(a, 1.5 - t) : Qt.lighter(a, 0.5 + t); }     // the skin's accent, deep in the bass and light in the treble
                         Behavior on height { NumberAnimation { duration: 110; easing.type: Easing.OutQuad } }
                     }
                 }

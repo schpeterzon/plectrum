@@ -48,7 +48,7 @@ The installer may ask for `sudo` to install packages. On image-based Fedora syst
 
 </details>
 
-Run the same command to update. [Read the installer](site/install.sh) · [Install from source](docs/guide.md#install) · [Undo](#undo)
+The settings show an **Update** button when there is a newer version. Running the same command again also updates. [Read the installer](site/install.sh) · [Install from source](docs/guide.md#install) · [Undo](#undo)
 
 <a name="use-it"></a>
 

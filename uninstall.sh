@@ -65,7 +65,7 @@ if [ -f "$HOME_P/views.before" ]; then     # panel size, auto-hide and so on
 fi
 rm -rf "$DATA"/plasma/plasmoids/org.plectrum.* "$DATA/plasma/look-and-feel/org.plectrum.desktop" "$DATA/plasma/desktoptheme/plectrum" "$DATA"/aurorae/themes/plectrum-* \
     "$DATA"/color-schemes/Plectrum*.colors "$DATA"/konsole/Plectrum* "$HOME"/.icons/Plectrum* "$DATA/icons/plectrum-panel" "$DATA/icons/hicolor/scalable/apps/plectrum.svg" "$DATA/sounds/plectrum" "$DATA/fonts/plectrum" \
-    "$DATA/mime/packages/plectrum-osk.xml" "$DATA/applications/plectrum-skin.desktop" "$DATA/kwin/effects/plectrum_strike" "$DATA/kwin/scripts/plectrum_events" "$CONF/systemd/user/plectrum-band.service" "$CONF/autostart/plectrum-setup.desktop" \
+    "$DATA/mime/packages/plectrum-osk.xml" "$DATA/applications/plectrum-skin.desktop" "$DATA/applications/plectrum-update.desktop" "$DATA/kwin/effects/plectrum_strike" "$DATA/kwin/scripts/plectrum_events" "$CONF/systemd/user/plectrum-band.service" "$CONF/autostart/plectrum-setup.desktop" \
     "$CONF/plectrum" "${XDG_CACHE_HOME:-$HOME/.cache}/plectrum" "${XDG_STATE_HOME:-$HOME/.local/state}/plectrum" "$HOME/.local/bin/plectrum" "$HOME_P"
 fc-cache "$DATA/fonts" >/dev/null 2>&1
 update-mime-database "$DATA/mime" >/dev/null 2>&1; update-desktop-database "$DATA/applications" >/dev/null 2>&1

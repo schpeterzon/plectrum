@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Update Plectrum
+Comment=Get the newest Plectrum from GitHub
+Icon=plectrum
+Exec=bash @HOME_P@/update.sh --window
+Terminal=true
+NoDisplay=true

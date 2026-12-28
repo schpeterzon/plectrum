@@ -36,7 +36,7 @@ It also gets you **osu!lazer**. If you don't have it, the script downloads ppy's
 
 osu!lazer then updates itself whenever it starts. `plectrum osu` does the same check any time. If the osu!lazer download fails, Plectrum finishes installing. Run `plectrum osu` to retry.
 
-To update, run the same line again (or `git pull` and `./install.sh` in your clone).
+To update, press *Update* in the settings: it is there when GitHub has something newer than you do (see [Change things](#change-things)). `plectrum update` does the same, and so does running the install line again (or `git pull` and `./install.sh` in your clone).
 
 | Option | Effect |
 |---|---|
@@ -254,6 +254,7 @@ zsh-syntax-highlighting and zsh-autosuggestions get the skin's colours too, if t
 
 - **Desktop:** *settings* in the menu is one long page with eight sections: *Skin*, *Mix*, *Visualiser*, *Pointer*, *Mods*, *Music*, *Sound* and *Desktop* (see [Skins](#skins), [More than one screen](#more-than-one-screen) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
 - **Music folders:** under *Music* in the settings, type a folder, like `/mnt/music`, and press *Add*, or pick one with *Choose…*. Its songs, and those in the folders inside it, join the music list without a restart (30,000 songs at most, all folders together). The bin takes a folder off the list and leaves the files alone.
+- **Updates:** Plectrum looks at login whether GitHub's `main` has something newer. If so, the settings open with a list of what changed and an *Update* button, which runs the installer in a terminal window, because a new package can need your password. *Desktop*, *Updates* in the settings shows the version you have, looks again when you ask, and turns the look at login off.
 - **osu!lazer:** `plectrum osu` installs it or brings it up to date (see [Install](#install)).
 - **Sounds:** `plectrum mute`, `plectrum unmute`, `plectrum volume 40` (if your shell cannot find `plectrum`, it is in `~/.local/bin`)
 - **The rest** goes in `~/.config/plectrum/band.conf`. Run `systemctl --user restart plectrum-band` afterwards.
@@ -288,6 +289,7 @@ vis_circle = yes        # the bars round the main screen's circle
 vis_colours = combo     # combo, accent or picture
 vis_strength = normal   # calm, normal or wild
 watch_downloads = yes   # offer skins that land in Downloads or come from osu!lazer
+update_check = yes      # look at login for a newer Plectrum
 ```
 
 The settings in the menu write these for you. Which part comes from which skin, your loadouts, favourites and sound picks are kept in `~/.config/plectrum/skins.json`.
@@ -297,10 +299,11 @@ The settings in the menu write these for you. Which part comes from which skin, 
 - The visualiser and the beat-driven motion follow whatever is playing. Finding the beat takes a few seconds, and music without a steady pulse confuses it.
 - Desktop icons are hidden. The files are still in `~/Desktop`.
 - Windows wobble with KDE's own *Wobbly Windows* effect, set a little springier than KDE's default. Turn it off in System Settings, under *Desktop Effects*. *Undo* puts back what you had.
+- Days and months are in English, like the rest of Plectrum. The time format and the first day of the week come from your system.
 - The built-in track plays once, the first time you log in.
 - The login screen stays as it is, because changing it needs root. The lock screen gets the artwork.
 - So that a screen you plug in later gets the stage too, Plasma is told the global theme is *Plectrum*. Only the name is set, nothing of the theme is applied, and *Undo* puts the old name back.
-- It stops drawing behind a maximised window and lets the sound card sleep when nothing plays.
+- It stops drawing behind a maximised window (and carries on while *Show desktop* has the window out of the way) and lets the sound card sleep when nothing plays.
 - While the volume meters are on screen, KDE's own volume popup is switched off, so the number does not show twice. It comes back a moment after you stop scrolling. The volume keys keep KDE's popup.
 - The *music* meter changes the volume of the player that is playing, if it lets other apps do that (Plectrum's own player, Spotify and most others do). Otherwise it shows a dash.
 - The player card's numbers are kept in `~/.local/state/plectrum/stats.json`, on this computer only. Delete the file to start again at level 1. The time counts only while the screen is unlocked.
@@ -309,6 +312,7 @@ The settings in the menu write these for you. Which part comes from which skin, 
 - The tray icons are an icon theme called *Plectrum*. It has only those icons and takes everything else from the icon theme you had before.
 - Updating from an older Plectrum swaps the panel's clock for the new one and adds the search button, once. `--keep-panel` leaves the panel alone. Updating also puts the stage on screens that had the normal desktop, once.
 - Offering new skins means looking at the names of new `.osk` files in your Downloads folder and osu!lazer's exports folder. Nothing else in those folders is read, and nothing leaves the computer.
+- Looking for an update asks GitHub for the newest commit and, if there is one, what changed since yours. It is a plain request that says nothing about you. `update_check = no` stops the look at login, and opening the settings then asks nothing either.
 - *Link* downloads only the address you give it, with a plain request that says nothing about you, and keeps the file only if it is an osu! skin.
 - The *Results* screen and the terminal's combo count only in zsh with Plectrum's prompt. The numbers stay in `~/.local/state/plectrum/stats.json`.
 - `--taps` installs a locked-down system service. It tells your session that a key was pressed and whether it was space, Enter or Backspace, never which letter. It is silent on the lock screen, and nothing is stored.

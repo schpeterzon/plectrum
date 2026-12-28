@@ -11,6 +11,7 @@ QtObject {
     readonly property string font: "Quicksand"
     readonly property FontLoader _round: FontLoader { source: Qt.resolvedUrl("fonts/Fredoka-Variable.ttf") }
     readonly property string round: _round.name
+    readonly property var words: Qt.locale("en_GB")     // for the names of days and months: Plectrum is in English, whatever the system's region
 
     function pic(key) { return skin && skin.images[key] || null; }
     function combo(i) { return c.combo[((i % c.combo.length) + c.combo.length) % c.combo.length]; }

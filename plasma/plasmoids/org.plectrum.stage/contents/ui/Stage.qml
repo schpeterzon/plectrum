@@ -657,7 +657,7 @@ Item {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         y: stage.usable.y + stage.usable.height - 60 * stage.u
-        text: clock.now.toLocaleDateString(Qt.locale(), "dddd d MMMM").toLowerCase()
+        text: clock.now.toLocaleDateString(look.words, "dddd d MMMM").toLowerCase()
         font { family: look.font; weight: 700; pixelSize: 25 * stage.u }
         color: "white"
         style: Text.Outline; styleColor: "#28000000"

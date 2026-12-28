@@ -76,7 +76,7 @@ ContainmentItem {
         id: stage
         Stage {
             usable: root.usable
-            asleep: windows.covered
+            asleep: root.hidden
             ownWallpaper: Plasmoid.configuration.ownWallpaper
             hour12: Plasmoid.configuration.hour12
             trail: Plasmoid.configuration.trail
@@ -92,7 +92,7 @@ ContainmentItem {
         id: side
         Side {
             usable: root.usable
-            asleep: windows.covered
+            asleep: root.hidden
             ownWallpaper: Plasmoid.configuration.ownWallpaper
             role: root.role
             roles: root.roles
@@ -105,7 +105,11 @@ ContainmentItem {
         }
     }
 
-    // stop drawing while a maximised or fullscreen window hides the desktop
+    // Stop drawing while a maximised or fullscreen window hides the desktop. "Show desktop" pushes such a window aside
+    // without minimising it, so ask for that too; and where the pointer is on the page, the page is on show.
+    readonly property bool hidden: windows.covered && !(shown.item && shown.item.on) && !over.hovered
+    HoverHandler { id: over }
+    Loader { id: shown; source: "Shown.qml" }
     TaskManager.VirtualDesktopInfo { id: desktops }
     TaskManager.ActivityInfo { id: activities }
     TaskManager.TasksModel {
