@@ -82,7 +82,7 @@ Two options and osu!lazer touch the system, and on NixOS those belong in `config
 | **Player card** | Top left, as in osu!'s menu: your picture and name, the time you have spent at this desktop, the songs you played and a level that grows with that time (level 2 after half an hour, 3 after two hours, 5 after eight). Under it: how many songs you have, and how long Plasma has been running. Click it to change your picture and name. |
 | **Menu** | apps, files, web, music, leave and settings. The keys 1–6 pick them too. |
 | **Meta key** | The app launcher. Type to search, use the arrows or the mouse, and press Enter. Tab switches category, F2 picks something at random, and right-click shows what you can do with an app: its own actions and recent files, Pin to Task Manager and Edit Application…. Drag the scroll bar at the right edge to move through a long list. A row under the pointer slides out, lights up and clicks, like a song in osu!. |
-| **Music** | Your songs as a list, with their covers and tabs for where they come from (see [Music from other apps](#music-from-other-apps)). Click a song to play it. Tab switches source, F2 picks one at random. A scroll bar at the right edge shows where you are in a long list: drag it, or click along it to jump there. A song from an osu! beatmap shows what osu!'s song select shows: its background behind the list (and on the desktop while it plays), who mapped it, its tempo, its hardest difficulty and that difficulty's circle size, HP drain, accuracy and approach rate. It starts playing at the beatmap's preview point. |
+| **Music** | Your songs as a list, with their covers and tabs for where they come from (see [Music from other apps](#music-from-other-apps)). Your Music folder is in it by itself; add others, like `/mnt/music`, under *Music* in the settings. Click a song to play it. Tab switches source, F2 picks one at random. A scroll bar at the right edge shows where you are in a long list: drag it, or click along it to jump there. A song from an osu! beatmap shows what osu!'s song select shows: its background behind the list (and on the desktop while it plays), who mapped it, its tempo, its hardest difficulty and that difficulty's circle size, HP drain, accuracy and approach rate. It starts playing at the beatmap's preview point. |
 | **osu! songs on the desktop** | A song from a beatmap beats to the map's own timing, not a guess. In its kiai time the circle flashes on every beat, throws triangles, the triangles behind it speed up, and the screen's edges flash left and right in turn. |
 | **Leave** | Restart and Shut down only happen if you hold the button. Lock, sleep and log out are below them. However you leave, even from KDE's own menus, a voice says "see you next time!", and it says "welcome back!" when you log in. |
 | **Now playing** | The song at the top right. Point at it and buttons drop down: previous, play or pause, next and the music list. Click the line under the title to jump in the song. |
@@ -136,7 +136,7 @@ Right-click a screen and pick *Customise this screen…* to change it without le
 
 ## Music from other apps
 
-The music list shows more than your Music folder:
+The music list shows more than your Music folder and the folders you add:
 
 | Source | What you see | Playing it |
 |---|---|---|
@@ -245,7 +245,8 @@ zsh-syntax-highlighting and zsh-autosuggestions get the skin's colours too, if t
 
 ## Change things
 
-- **Desktop:** *settings* in the menu is one long page with seven sections: *Skin*, *Mix*, *Visualiser*, *Pointer*, *Mods*, *Sound* and *Desktop* (see [Skins](#skins), [More than one screen](#more-than-one-screen) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
+- **Desktop:** *settings* in the menu is one long page with eight sections: *Skin*, *Mix*, *Visualiser*, *Pointer*, *Mods*, *Music*, *Sound* and *Desktop* (see [Skins](#skins), [More than one screen](#more-than-one-screen) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
+- **Music folders:** under *Music* in the settings, type a folder, like `/mnt/music`, and press *Add*, or pick one with *Choose…*. Its songs, and those in the folders inside it, join the music list without a restart (30,000 songs at most, all folders together). The bin takes a folder off the list and leaves the files alone.
 - **osu!lazer:** `plectrum osu` installs it or brings it up to date (see [Install](#install)).
 - **Sounds:** `plectrum mute`, `plectrum unmute`, `plectrum volume 40` (if your shell cannot find `plectrum`, it is in `~/.local/bin`)
 - **The rest** goes in `~/.config/plectrum/band.conf`. Run `systemctl --user restart plectrum-band` afterwards.
@@ -258,7 +259,7 @@ welcome = yes           # a sound when you log in
 skin_cursor = yes       # no keeps Plectrum's own pointer whatever the skin
 skins = ~/osu/Skins     # more folders with skins, separated by ;
 autoplay = first        # first, always or never
-music = /mnt/songs      # extra folders, separated by ;
+music = /mnt/music      # extra folders, separated by ; (Music in the settings changes this too)
 music_volume = 80       # Plectrum's own player; the music meter changes it too
 tap_sounds = yes        # with --taps: no keeps only the counter
 shell_sounds = yes      # the zsh prompt's combo sounds
