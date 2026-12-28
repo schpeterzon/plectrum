@@ -1,0 +1,2 @@
+# Only the README on GitHub shows these, so the installer does not download them.
+docs/previews export-ignore
