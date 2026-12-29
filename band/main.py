@@ -73,7 +73,7 @@ DEFAULTS = {
     "cursor_size": "0",         # 24, 32, 48, 64 or 96; 0 leaves KDE's size
     "cursor_spin": "skin",      # skin, spin or still: whether the skin's pointer turns
     "cursor_middle": "yes",     # the skin's cursormiddle on top of its cursor
-    "trail": "skin",            # on the desktop: skin, smoke, comet, combo or off
+    "trail": "skin",            # on the desktop: skin, smoke, puffs (the skin's smoke), comet, combo or off
     "trail_length": "5",        # 1-10
     "clicks": "ring",           # where you click the desktop: ring, hit (the skin's 300), light or off
     "mods": "",                 # HD, FL, NC, DC, RX, HR, EZ, DT, AP, separated by commas
@@ -117,7 +117,7 @@ DEFAULTS = {
     "app_style": "no",          # KDE's apps in osu!lazer's shapes (needs KDE's Union style, Plasma 6.7 or newer)
 }
 MODS = ("HD", "FL", "NC", "DC", "RX", "HR", "EZ", "DT", "AP")
-CHOICES = {"cursor_spin": ("skin", "spin", "still"), "trail": ("skin", "smoke", "comet", "combo", "off"), "clicks": ("ring", "hit", "light", "off"),
+CHOICES = {"cursor_spin": ("skin", "spin", "still"), "trail": ("skin", "smoke", "puffs", "comet", "combo", "off"), "clicks": ("ring", "hit", "light", "off"),
            "autopilot": ("login", "daily", "daynight"), "panel": ("slim", "floating", "toolbar"),
            "break_after": ("30", "45", "60", "90", "120"), "break_length": ("1", "3", "5", "10"),
            "vis_colours": ("combo", "accent", "picture"), "vis_strength": ("calm", "normal", "wild"),

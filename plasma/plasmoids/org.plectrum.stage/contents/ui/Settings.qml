@@ -387,8 +387,8 @@ Item {
             Toggle { ui: panel; text: "The skin's middle dot"; hint: "cursormiddle, on top of the pointer, if the skin has one"; on: panel.cfg.cursor_middle !== false; onFlip: v => panel.set("cursor_middle", v) }
             Title { ui: panel; icon: "bolt"; text: "Trail and clicks"; hint: "On the desktop, behind your windows." }
             Chips {
-                ui: panel; text: "Trail"; value: panel.trail ? panel.cfg.trail || "skin" : "off"
-                options: [["skin", "The skin's"], ["smoke", "Smoke"], ["comet", "Comet"], ["combo", "Combo colours"], ["off", "Off"]]
+                ui: panel; text: "Trail"; value: !panel.trail ? "off" : panel.cfg.trail === "puffs" && !panel.look.pic("smoke") ? "smoke" : panel.cfg.trail || "skin"
+                options: [["skin", "The skin's"], ["smoke", "Smoke"]].concat(panel.look.pic("smoke") ? [["puffs", "The skin's smoke"]] : [], [["comet", "Comet"], ["combo", "Combo colours"], ["off", "Off"]])
                 onPick: v => { panel.set("trail", v); panel.configure("trail", v !== "off"); }
             }
             Slide { ui: panel; text: "How long it lingers"; from: 1; to: 10; step: 1; value: panel.cfg.trail_length ?? 5; onDone: v => panel.set("trail_length", v) }

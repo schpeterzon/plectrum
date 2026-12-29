@@ -273,7 +273,7 @@ Skins that osu! already has on this computer (Wine, osu-winello or Lutris) are l
 ### Sounds and the pointer
 
 - **Sound:** for every event (pointing at things, choosing, going back, a window opening, logging in and the rest) pick the skin's sound, Plectrum's own, silence, or any sound in the skin. The play button plays it.
-- **Pointer:** its size, whether the skin's pointer turns, and the skin's middle dot. On the desktop the pointer leaves a trail (the skin's own, smoke, a comet, the combo colours, or none, as long or short as you like), and a click shows a ring, the skin's 300, its lighting, or nothing.
+- **Pointer:** its size, whether the skin's pointer turns, and the skin's middle dot. On the desktop the pointer leaves a trail (the skin's own, smoke, the skin's `cursor-smoke` if it has one, a comet, the combo colours, or none, as long or short as you like), and a click shows a ring, the skin's 300, its lighting, or nothing.
 - **Desktop:** an accent colour of your own instead of the skin's, and the panel as *slim*, *floating* or a taller *toolbar*.
 
 What a skin changes:
@@ -282,8 +282,8 @@ What a skin changes:
 |---|---|
 | `menu-background` | The desktop background (otherwise triangles in the skin's colours) |
 | Combo colours | The accent colour, the menu buttons, the window frames, the panel and the terminal |
-| `hitcircle`, `hitcircleoverlay`, `approachcircle`, number font | The clock circle and its digits |
-| `cursor`, `cursortrail` | The mouse pointer everywhere, and its trail on the desktop |
+| `hitcircle`, `hitcircleoverlay`, `approachcircle`, number font | The clock circle and its digits. Small pictures are redrawn large with clean edges, so the clock is sharp on a big screen too |
+| `cursor`, `cursortrail`, `cursor-smoke` | The mouse pointer everywhere, and its trail on the desktop |
 | `menu-button-background`, `menu-back`, `selection-*` | The panels and buttons in the launcher and the music list. osu! paints the song panels pink and blue; here they take the skin's own colours |
 | `pause-*` | The leave screen. The skin's buttons sit where osu! puts them, so they line up with its pause picture, with a label under each saying what it does here |
 | Menu, click and hit sounds | The desktop's sounds. If the skin's clicks are silent files, rows in the launcher and the music list still click, with Plectrum's own sound |
@@ -358,7 +358,7 @@ accent = 66ccff         # your own accent colour, without the # (band.conf reads
 cursor_size = 0         # 24, 32, 48, 64 or 96; 0 leaves KDE's size
 cursor_spin = skin      # skin, spin or still
 cursor_middle = yes     # the skin's cursormiddle on top of its pointer
-trail = skin            # on the desktop: skin, smoke, comet, combo or off
+trail = skin            # on the desktop: skin, smoke, puffs, comet, combo or off
 trail_length = 5        # 1 to 10
 clicks = ring           # ring, hit, light or off
 mods = HD, FL           # any of EZ HR HD FL DT NC DC RX AP
