@@ -1,0 +1,719 @@
+/*
+ * KDE's apps in osu!lazer's shapes. This lies on top of Union's own Breeze (style.css, written by apply.sh, reads that
+ * first), so whatever is not named here keeps KDE's look. The colours all come from the colour scheme, and Plectrum
+ * makes one for every skin: a new skin recolours open apps without a word in here.
+ */
+
+:root {
+    --corner-radius: 8px;
+    --osu-pill: 16px;
+
+    --osu-accent: custom-color("kcolorscheme", "active", "selection", "background", "normal");
+    --osu-ink: custom-color("kcolorscheme", "active", "selection", "foreground", "text");
+    --osu-text: custom-color("kcolorscheme", "active", "window", "foreground", "text");
+    --osu-view: custom-color("kcolorscheme", "active", "view", "background", "normal");
+    --osu-button: custom-color("kcolorscheme", "active", "button", "background", "normal");
+    --osu-off-text: custom-color("kcolorscheme", "disabled", "window", "foreground", "text");
+
+    --osu-face: mix(var(--osu-button), var(--osu-text), 0.08);
+    --osu-face-hover: mix(var(--osu-button), var(--osu-text), 0.2);
+    --osu-face-press: mix(var(--osu-button), var(--osu-text), 0.38);
+    --osu-accent-hover: mix(var(--osu-accent), #ffffff, 0.2);
+    --osu-accent-press: mix(var(--osu-accent), #ffffff, 0.45);
+    --osu-hole: mix(var(--osu-view), #000000, 0.3);
+    --osu-veil: modify-color(var(--osu-text) set-alpha 0.07);
+    --osu-hover: modify-color(var(--osu-text) set-alpha 0.13);
+    --osu-press: modify-color(var(--osu-text) set-alpha 0.26);
+    --osu-edge: mix(custom-color("kcolorscheme", "active", "window", "background", "normal"), var(--osu-text), 0.18);
+    --osu-line: modify-color(var(--osu-text) set-alpha 0.14);
+    --osu-off: modify-color(var(--osu-text) set-alpha 0.22);
+    --osu-glow: modify-color(var(--osu-accent) set-alpha 0.5);
+}
+
+/* ------------------------------------------------------------ buttons are pills, and light up */
+button,
+roundbutton,
+delaybutton,
+combobox,
+toolbutton.raised {
+    border: none;
+    border-radius: var(--osu-pill);
+    background-color: var(--osu-face);
+    box-shadow: none;
+
+    &:hovered {
+        border: none;
+        background-color: var(--osu-face-hover);
+    }
+
+    &:visual-focus {
+        border: none;
+        outline: 2px solid var(--osu-accent);
+    }
+
+    &:pressed,
+    &.menu-open {
+        border: none;
+        background-color: var(--osu-face-press);
+    }
+
+    &:disabled {
+        border: none;
+        color: var(--osu-off-text);
+        background-color: var(--osu-veil);
+    }
+}
+
+button,
+delaybutton,
+combobox {
+    padding-left: 14px;
+    padding-right: 14px;
+
+    &[display="icon-only"] {
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+}
+
+/* A button that is on, or the one to press. Widgets call every button of a dialog "highlighted"; only QML, which also
+ * says how a button shows itself, means it. */
+button:checked,
+button[display="text-beside-icon"]:highlighted,
+button[display="text-only"]:highlighted,
+button[display="icon-only"]:highlighted,
+button[display="text-under-icon"]:highlighted,
+roundbutton:checked,
+roundbutton:highlighted,
+toolbutton.raised:checked {
+    border: none;
+    color: var(--osu-ink);
+    background-color: var(--osu-accent);
+
+    &:hovered {
+        background-color: var(--osu-accent-hover);
+    }
+
+    &:pressed {
+        background-color: var(--osu-accent-press);
+    }
+
+    &:disabled {
+        color: var(--osu-off-text);
+        background-color: var(--osu-off);
+    }
+}
+
+delaybutton > fill {
+    border: none;
+    border-radius: var(--osu-pill);
+    background-color: var(--osu-accent);
+}
+
+toolbutton,
+button.flat,
+roundbutton.flat,
+combobox.flat {
+    border: none;
+    border-radius: 10px;
+    background: none;
+
+    &:hovered {
+        border: none;
+        background-color: var(--osu-hover);
+    }
+
+    &:visual-focus {
+        border: none;
+        outline: 2px solid var(--osu-accent);
+    }
+
+    &:pressed,
+    &.menu-open {
+        border: none;
+        background-color: var(--osu-press);
+    }
+
+    &:checked,
+    toolbar.header &:checked,
+    applicationheader &:checked {
+        border: none;
+        color: var(--osu-ink);
+        background-color: var(--osu-accent);
+    }
+
+    &:disabled {
+        border: none;
+        background: none;
+    }
+}
+
+combobox.editable {
+    border: none;
+    color: var(--view-text-color);
+    background-color: var(--osu-hole);
+}
+
+/* ------------------------------------------------------------ switches and tick boxes are lazer's nub: hollow or full */
+switch,
+switchdelegate {
+    & > indicator {
+        width: 40px;
+        height: 16px;
+        border: 3px solid var(--osu-accent);
+        border-radius: 8px;
+        background-color: transparent;
+
+        & > handle {
+            width: 16px;
+            height: 16px;
+            border: none;
+            background-color: transparent;
+        }
+    }
+
+    &:hovered > indicator {
+        border-color: var(--osu-accent-hover);
+        background-color: modify-color(var(--osu-accent) set-alpha 0.25);
+    }
+
+    &:checked > indicator {
+        border-color: var(--osu-accent);
+        background-color: var(--osu-accent);
+        box-shadow: 0px 0px 10px 0px var(--osu-glow);
+    }
+
+    &:checked:hovered > indicator {
+        border-color: var(--osu-accent-hover);
+        background-color: var(--osu-accent-hover);
+    }
+
+    &:hovered > indicator > handle,
+    &:checked > indicator > handle,
+    &:visual-focus > indicator > handle {
+        border: none;
+        outline: none;
+        background-color: transparent;
+    }
+
+    &:visual-focus > indicator {
+        outline: 2px solid var(--osu-text);
+    }
+
+    &:disabled > indicator {
+        border-color: var(--osu-off);
+        background-color: transparent;
+        box-shadow: none;
+
+        & > handle {
+            border: none;
+            background-color: transparent;
+        }
+    }
+
+    &:checked:disabled > indicator {
+        background-color: var(--osu-off);
+    }
+}
+
+checkbox,
+checkdelegate,
+menuitem {
+    & > indicator {
+        border: 2px solid var(--osu-accent);
+        border-radius: 5px;
+        background-color: transparent;
+    }
+
+    &:hovered > indicator {
+        border-color: var(--osu-accent-hover);
+        background-color: modify-color(var(--osu-accent) set-alpha 0.25);
+    }
+
+    &:checked > indicator,
+    &.indeterminate > indicator {
+        border-color: var(--osu-accent);
+        background-color: var(--osu-accent);
+        background-image-mask-color: var(--osu-ink);
+    }
+
+    &:disabled > indicator {
+        border: 2px solid var(--osu-off);
+        background-color: transparent;
+    }
+
+    &:checked:disabled > indicator {
+        background-color: var(--osu-off);
+    }
+}
+
+/* a radio button is a hit circle */
+radiobutton,
+radiodelegate,
+menuitem.exclusive {
+    & > indicator {
+        border: 2px solid var(--osu-accent);
+        border-radius: 8px;
+        background-color: transparent;
+    }
+
+    &:hovered > indicator {
+        border-color: var(--osu-accent-hover);
+        background-color: modify-color(var(--osu-accent) set-alpha 0.25);
+    }
+
+    &:checked > indicator {
+        border-color: var(--osu-text);
+        background-color: var(--osu-accent);
+        background-image-mask-color: transparent;
+        box-shadow: 0px 0px 8px 0px var(--osu-glow);
+    }
+
+    &:disabled > indicator {
+        border: 2px solid var(--osu-off);
+        background-color: transparent;
+        box-shadow: none;
+    }
+
+    &:checked:disabled > indicator {
+        background-color: var(--osu-off);
+    }
+}
+
+/* ------------------------------------------------------------ sliders and progress */
+slider,
+rangeslider {
+    border: none;
+    border-radius: 5px;
+    background-color: var(--osu-line);
+
+    &.horizontal {
+        height: 10px;
+    }
+
+    &.vertical {
+        width: 10px;
+    }
+
+    & > fill {
+        border: none;
+        border-radius: 5px;
+        background-color: var(--osu-accent);
+    }
+
+    & > handle {
+        width: 20px;
+        height: 20px;
+        border: 5px solid var(--osu-accent);
+        border-radius: 10px;
+        background-color: #ffffff;
+        box-shadow: 0px 1px 5px 0px rgba(0, 0, 0, 0.4);
+
+        &:hovered {
+            border-color: var(--osu-accent-hover);
+        }
+
+        &:pressed {
+            border-color: var(--osu-accent-press);
+        }
+    }
+
+    &:disabled {
+        border: none;
+        background-color: var(--osu-veil);
+
+        & > fill {
+            background-color: var(--osu-off);
+        }
+
+        & > handle {
+            border-color: var(--osu-off);
+            background-color: var(--osu-face);
+            box-shadow: none;
+        }
+    }
+}
+
+slider.horizontal > handle,
+rangeslider.horizontal > handle {
+    width: 36px;
+}
+
+slider.vertical > handle,
+rangeslider.vertical > handle {
+    height: 36px;
+}
+
+slider:pressed > handle,
+rangeslider > handle:pressed {
+    border-color: var(--osu-accent-press);
+    background-color: #ffffff;
+}
+
+slider:visual-focus > handle,
+rangeslider > handle:active-focus {
+    border-color: var(--osu-accent);
+    outline: 2px solid var(--osu-text);
+}
+
+progressbar {
+    border: none;
+    border-radius: 5px;
+    background-color: var(--osu-line);
+
+    &.horizontal {
+        height: 10px;
+    }
+
+    &.vertical {
+        width: 10px;
+    }
+
+    & > track,
+    & > chunk {
+        border: none;
+        border-radius: 5px;
+        background-color: var(--osu-accent);
+    }
+
+    &:disabled {
+        background-color: var(--osu-veil);
+
+        & > track,
+        & > chunk {
+            background-color: var(--osu-off);
+        }
+    }
+}
+
+scrollbar {
+    &.horizontal,
+    &.vertical {
+        border: none;
+    }
+
+    & > handle {
+        border: none;
+        border-radius: 4px;
+        background-color: var(--osu-off);
+
+        &:hovered,
+        &:pressed {
+            border: none;
+            background-color: var(--osu-accent);
+        }
+
+        &:disabled {
+            border: none;
+            background-color: var(--osu-veil);
+        }
+    }
+
+    &.noninteractive > handle {
+        border: none;
+        background-color: var(--osu-off);
+    }
+}
+
+dial {
+    border: none;
+    background-color: var(--osu-face);
+
+    &:hovered,
+    &:pressed {
+        background-color: var(--osu-face-hover);
+    }
+
+    & > fill,
+    & > handle,
+    & > handle:hovered,
+    & > handle:pressed {
+        border: none;
+        background-color: var(--osu-accent);
+    }
+}
+
+/* ------------------------------------------------------------ boxes you type into */
+textfield,
+textarea,
+searchfield,
+spinbox {
+    border: 2px solid transparent;
+    background-color: var(--osu-hole);
+
+    &:hovered {
+        border: 2px solid var(--osu-off);
+    }
+
+    &:active-focus,
+    &:visual-focus {
+        border: 2px solid var(--osu-accent);
+        outline: none;
+    }
+
+    &:disabled {
+        border: 2px solid transparent;
+        background-color: var(--osu-veil);
+    }
+}
+
+spinbox > indicator {
+    border: none;
+
+    &.decrease,
+    &.increase {
+        border: none;
+    }
+
+    &:hovered,
+    &.decrease:hovered,
+    &.increase:hovered {
+        border: none;
+        background-color: var(--osu-hover);
+    }
+
+    &:pressed,
+    &.decrease:pressed,
+    &.increase:pressed {
+        border: none;
+        color: var(--osu-ink);
+        background-color: var(--osu-accent);
+    }
+}
+
+/* ------------------------------------------------------------ lists: song panels, the chosen one in the skin's colour */
+itemdelegate,
+checkdelegate,
+radiodelegate,
+switchdelegate,
+swipedelegate,
+itemviewitem {
+    &:hovered,
+    &:active-focus {
+        border: none;
+        outline: none;
+        background-color: var(--osu-hover);
+    }
+
+    &:visual-focus {
+        outline: 2px solid var(--osu-accent);
+    }
+
+    &:pressed,
+    &:highlighted {
+        border: none;
+        color: var(--osu-ink);
+        background-color: var(--osu-accent);
+    }
+
+    &:disabled {
+        border: none;
+        background-color: transparent;
+    }
+}
+
+/* the icons of Dolphin and the desktop keep their colours over a paler patch */
+graphicsview itemviewitem:highlighted {
+    color: var(--osu-ink);
+    background-color: modify-color(var(--osu-accent) set-alpha 0.8);
+}
+
+treeviewdelegate,
+tableviewdelegate {
+    &:hovered,
+    &:active-focus {
+        border: none;
+        background-color: var(--osu-hover);
+    }
+
+    &:highlighted,
+    &.selected {
+        border: none;
+        color: var(--osu-ink);
+        background-color: var(--osu-accent);
+    }
+}
+
+headerviewdelegate {
+    border: none;
+    border-bottom: 2px solid var(--osu-accent);
+    background-color: var(--osu-hole);
+
+    &.vertical {
+        border-bottom: none;
+    }
+}
+
+navigationtabbutton {
+    &:hovered {
+        background-color: var(--osu-hover);
+    }
+
+    &:pressed,
+    &:checked {
+        border: none;
+        color: var(--osu-ink);
+        background-color: var(--osu-accent);
+    }
+}
+
+/* ------------------------------------------------------------ menus, popups, tabs, boxes */
+menu,
+popup,
+tooltip {
+    border: 1px solid var(--osu-edge);
+    border-radius: 10px;
+}
+
+menuitem {
+    border-radius: 7px;
+
+    &:hovered,
+    &.with-submenu:highlighted,
+    &:pressed,
+    &.with-submenu:pressed {
+        border: none;
+        color: var(--osu-ink);
+        background-color: var(--osu-accent);
+    }
+
+    &:hovered > indicator {
+        border-color: var(--osu-ink);
+    }
+
+    &:disabled {
+        color: var(--osu-off-text);
+        background: none;
+    }
+}
+
+menubaritem {
+    &:hovered,
+    &:highlighted {
+        border: none;
+        background-color: var(--osu-hover);
+    }
+
+    &:pressed {
+        border: none;
+        color: var(--osu-ink);
+        background-color: var(--osu-accent);
+    }
+}
+
+popup.combobox {
+    itemviewitem,
+    itemdelegate {
+        &:hovered,
+        &:highlighted {
+            border: none;
+            color: var(--osu-ink);
+            background-color: var(--osu-accent);
+        }
+    }
+}
+
+card {
+    border: none;
+    border-radius: 12px;
+
+    &:hovered {
+        background-color: var(--osu-face);
+    }
+
+    &:pressed {
+        background-color: var(--osu-face-hover);
+    }
+}
+
+chip {
+    border: none;
+    border-radius: 12px;
+    background-color: var(--osu-face);
+
+    &:hovered {
+        background-color: var(--osu-face-hover);
+    }
+
+    &:checked,
+    &:pressed {
+        border: 2px solid var(--osu-accent);
+        background-color: mix(var(--osu-face), var(--osu-accent), 0.35);
+    }
+}
+
+/* Tabs are words with a line under the one that is open. */
+tabbar,
+tabbar.immutable,
+tabbar.kmultitabbar {
+    border: none;
+    background: none;
+}
+
+tabbutton,
+tabbutton.immutable {
+    border: none;
+    border-radius: 6px;
+    color: var(--osu-text);
+    background: none;
+
+    &[direction="top"],
+    &[direction="bottom"],
+    &[direction="left"],
+    &[direction="right"] {
+        border: none;
+    }
+
+    &:hovered {
+        color: var(--osu-text);
+        background-color: var(--osu-hover);
+    }
+
+    &:pressed {
+        color: var(--osu-text);
+        background-color: var(--osu-press);
+    }
+
+    &:disabled {
+        color: var(--osu-off-text);
+        background: none;
+    }
+
+    &:checked,
+    &:highlighted {
+        color: var(--osu-text);
+        border: none;
+        border-radius: 0px;
+        background-color: var(--osu-veil);
+
+        &[direction="top"] {
+            border: none;
+            border-radius: 0px;
+            border-bottom: 3px solid var(--osu-accent);
+        }
+
+        &[direction="bottom"] {
+            border: none;
+            border-radius: 0px;
+            border-top: 3px solid var(--osu-accent);
+        }
+
+        &[direction="left"] {
+            border: none;
+            border-radius: 0px;
+            border-right: 3px solid var(--osu-accent);
+        }
+
+        &[direction="right"] {
+            border: none;
+            border-radius: 0px;
+            border-left: 3px solid var(--osu-accent);
+        }
+    }
+}
+
+rubberband,
+selectionrectangle {
+    border: 2px solid var(--osu-accent);
+    background-color: modify-color(var(--osu-accent) set-alpha 0.2);
+}

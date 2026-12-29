@@ -41,6 +41,7 @@ Item {
     }
     onFramesChanged: send({ c: "hello", frames: frames })
     Component.onCompleted: next()
+    Component.onDestruction: waiting = null         // an answer still under way finds nobody
 
     Timer {
         id: retry

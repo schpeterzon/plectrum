@@ -8,6 +8,7 @@ cd "$(dirname "$(readlink -f "$0")")" || exit 1
 window=; [ "${1:-}" != --window ] || { window=1; shift; }
 noted() { sed -n "s/^$1=//p" version 2>/dev/null; }
 [ ! -f /etc/systemd/system/plectrum-taps.service ] || set -- --taps "$@"
+! grep -qs '^Current=plectrum$' /etc/sddm.conf /etc/sddm.conf.d/*.conf || set -- --login-screen "$@"      # not if you chose another one since
 repo=$(noted repo) ref=$(noted ref)
 PLECTRUM_REPO=${PLECTRUM_REPO:-${repo:-schpeterzon/plectrum}} PLECTRUM_REF=${PLECTRUM_REF:-${ref:-main}} sh ./get.sh --no-osu "$@"
 ok=$?

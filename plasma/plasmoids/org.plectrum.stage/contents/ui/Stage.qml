@@ -16,6 +16,8 @@ Item {
     property int screenIndex: 0
     property point origin: Qt.point(0, 0)   // its top left on the whole desktop
     property size desktop: Qt.size(width, height)
+    property point desk: Qt.point(0, 0)     // the virtual desktop you are on: column and row, and how many of them there are
+    property size desks: Qt.size(1, 1)
     property bool many: false
     property string dimmedBy: ""            // a menu is up on another screen: this one dims
 
@@ -43,9 +45,21 @@ Item {
     property point lean: Qt.point(0, 0)     // parallax, following leanTo (the pointer) smoothly
     property point leanTo: Qt.point(0, 0)
 
-    Look { id: look; skin: link.look }
+    // the skin the desktop wears. A new one does not come all at once: Wash.qml spreads it from where you clicked
+    property var worn: null
+    property Item wash: null
+    property point washFrom: middle
+    readonly property bool dressing: photo.status === Image.Loading
+    HoverHandler { id: hand }
+    function wear(l) {
+        if (!worn || !l || !wash || asleep || !visible || link.config.wave === false) { worn = l; return; }
+        wash.start(() => { stage.worn = l; wash.tint = look.c.accent; }, washFrom, middle, dressed);
+        washFrom = Qt.binding(() => middle);
+    }
+    Look { id: look; skin: stage.worn }
     Link {
         id: link
+        onLookChanged: stage.wear(link.look)
         frames: !stage.asleep && stage.visible
         onFrame: f => {
             const b = f.q ? -1 : f.b / 1000;
@@ -63,9 +77,12 @@ Item {
         }
         onMessage: m => {
             if (m.t === "lib") songs.fill(m);
-            else if (m.t === "skinning") { toast.say(m.on ? m.text || "Changing skin…" : m.error || "", m.on); }
+            else if (m.t === "skinning") {
+                if (m.on && hand.hovered) stage.washFrom = hand.point.position;
+                toast.say(m.on ? m.text || "Changing skin…" : m.error || "", m.on);
+            }
             else if (m.t === "tryon") fitting.take(m);
-            else if (m.t === "look") stage.dressed();
+            else if (m.t === "look") { if (!stage.wash || !stage.wash.busy) stage.dressed(); }
             else if (m.t === "art") songs.got(m);
             else if (m.t === "goto" && (m.screen ? m.screen === stage.screenName : stage.screenIndex <= 0)) { stage.go("settings"); settings.show(m.at); }
             else if (m.t === "dim") {
@@ -76,7 +93,19 @@ Item {
         onOnlineChanged: if (online) {
             if (stage.screenIndex > 0) send({ c: "panel", screen: stage.screenIndex, name: stage.screenName });
             send({ c: "screen", no: stage.screenIndex, name: stage.screenName, role: "main", conf: {} });     // for the settings' list of screens
+            settled.restart();
         }
+    }
+    // the loading and the lock screen put their circle where this one is at rest
+    readonly property var place: ({ name: screenName, at: [middle.x / width, middle.y / height, 500 * u / height], h12: hour12, own: ownWallpaper })
+    onPlaceChanged: settled.restart()
+    Timer { id: settled; interval: 1500; onTriggered: if (link.online && stage.width > 0) link.send(Object.assign({ c: "place" }, stage.place)) }
+    // to another virtual desktop: the triangles move along behind the windows, and the circle takes a knock but stays
+    Travel {
+        id: travel
+        on: link.config.glide !== false
+        desk: stage.desk; desks: stage.desks
+        onWent: (dx, dy) => { if (stage.relax) return; nudge.toX = -42 * dx * stage.u; nudge.toY = -42 * dy * stage.u; nudge.restart(); }
     }
     // osu!'s main menu on every beat: the circle gives a little, the screen's edges flash once a bar (every beat in kiai,
     // left and right in turn), and in kiai the circle lights up and throws triangles
@@ -92,12 +121,13 @@ Item {
         if (kiai && (mode === "home" || mode === "menu")) { logo.shine(amp, length); sparks.burst(2 + Math.round(amp * 3), 0.35 + amp * 0.3); }
     }
     function dressed() {
-        if (toast.waiting) { flash.restart(); ripple.restart(); link.sound("welcome"); }
+        if (toast.waiting) { flash.restart(); ripple.restart(); knock.restart(); link.sound("welcome"); }
         toast.waiting = false;
     }
     Sessions.SessionManagement { id: session }
     // the leave screen dims the other screens; the triangle clock goes to them, so the triangles move as one
-    readonly property bool covering: mode === "leave"
+    readonly property bool leaving: mode === "leave" || mode === "bye"
+    readonly property bool covering: leaving
     onCoveringChanged: if (many) link.send({ c: "dim", on: covering, screen: screenName })
     Timer {
         interval: 1000; repeat: true
@@ -122,6 +152,13 @@ Item {
             forceActiveFocus();
     }
     function back() { go(mode === "songs" || mode === "settings" ? from : mode === "leave" ? "menu" : "home"); }
+    // a held button on the leave screen: first the results of the day, unless the settings say to go at once
+    function part(what) {
+        const say = ({ requestLogout: "Log out", requestReboot: "Restart", requestShutdown: "Shut down" })[what];
+        if (link.config.results === false || !say) { exit.start(what); return; }
+        bye.acts = [{ id: what, text: say }];
+        go("bye");
+    }
     Timer { id: home; interval: 420; onTriggered: if (stage.mode === "menu") stage.mode = "home" }
     Timer {         // drift back home when nobody is there
         interval: 1000; repeat: true; running: stage.mode !== "home"
@@ -130,6 +167,7 @@ Item {
     focus: true
     Keys.onPressed: e => {
         if (e.key === Qt.Key_Escape && mode !== "home") back();
+        else if (mode === "bye" && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && !e.isAutoRepeat) bye.enter();
         else if (e.key === Qt.Key_Space) link.player("toggle");
         else if (e.key === Qt.Key_Return && mode === "home") go("menu");
         else if (mode === "menu" && e.key >= Qt.Key_1 && e.key <= Qt.Key_6) buttons.press(e.key === Qt.Key_6 ? 5 : e.key - Qt.Key_1);
@@ -172,12 +210,13 @@ Item {
     Item {
         anchors.fill: parent
         visible: !stage.ownWallpaper
-        Field { anchors.fill: parent; visible: !photo.ready && beatmap.cover < 1; look: look; unit: stage.u; time: stage.time; pulse: stage.pulse; origin: stage.origin }
+        Field { anchors.fill: parent; visible: !photo.ready && beatmap.cover < 1; look: look; unit: stage.u; time: stage.time; pulse: stage.pulse; origin: Qt.point(stage.origin.x + travel.x * 134, stage.origin.y + travel.y * 134) }
         Image {
             id: photo
             readonly property bool ready: status === Image.Ready && String(source) !== ""
-            readonly property real zoom: 0.02
-            x: -width * zoom / 2 + stage.lean.x * width * zoom / 2; y: -height * zoom / 2 + stage.lean.y * height * zoom / 2
+            readonly property real zoom: travel.many ? 0.05 : 0.02       // room to move with the pointer (0.02), and with the virtual desktops
+            x: (parent.width - width) / 2 + stage.lean.x * parent.width * 0.01 - travel.acrossX * parent.width * 0.015
+            y: (parent.height - height) / 2 + stage.lean.y * parent.height * 0.01 - travel.acrossY * parent.height * 0.015
             width: parent.width * (1 + zoom); height: parent.height * (1 + zoom)
             source: look.pic("background") ? look.pic("background").src : ""
             fillMode: Image.PreserveAspectCrop
@@ -196,7 +235,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: "#0d0a14"
-        opacity: ({ home: beatmap.ready && !stage.ownWallpaper ? 0.3 : photo.ready || stage.ownWallpaper ? 0.12 : 0, menu: 0.3, songs: 0.62, leave: 0.72, settings: 0.3 })[stage.mode]
+        opacity: ({ home: beatmap.ready && !stage.ownWallpaper ? 0.3 : photo.ready || stage.ownWallpaper ? 0.12 : 0, menu: 0.3, songs: 0.62, leave: 0.72, bye: 0.3, settings: 0.3 })[stage.mode]
         Behavior on opacity { NumberAnimation { duration: 400 } }
     }
     Edges {
@@ -374,7 +413,7 @@ Item {
             if (how === "picture" && stage.np && stage.np.pal && stage.np.pal.length) return stage.np.pal;
             return look.c.combo;
         }
-        strength: (stage.mode === "songs" || stage.mode === "leave" ? 0.1 : 0.34) * (stage.relax ? 0.6 : 1)
+        strength: (stage.mode === "songs" || stage.leaving ? 0.1 : 0.34) * (stage.relax ? 0.6 : 1)
             * (({ calm: 0.6, normal: 1, wild: 1.6 })[link.config.vis_strength] || 1)
         Behavior on strength { NumberAnimation { duration: 400 } }
         opacity: logo.opacity
@@ -416,7 +455,7 @@ Item {
         NumberAnimation { id: shining; target: logo; property: "flash"; to: 0; easing.type: Easing.OutQuad }
         readonly property real menuX: stage.usable.x + stage.usable.width * 0.5 - 400 * stage.u
         readonly property real beating: (1 - 0.035 * stage.pulse) * give
-        readonly property bool aside: stage.mode === "songs" || stage.mode === "leave"
+        readonly property bool aside: stage.mode === "songs" || stage.leaving
         property real cx: aside ? stage.usable.x + stage.usable.width - 130 * stage.u : stage.mode === "home" ? stage.middle.x : stage.mode === "settings" ? stage.middle.x + 300 * stage.u : menuX
         property real cy: aside ? stage.usable.y + stage.usable.height - 130 * stage.u : stage.middle.y
         property real size: (aside ? 190 : stage.mode === "menu" ? 306 : stage.mode === "settings" ? 400 : 500) * stage.u
@@ -428,10 +467,25 @@ Item {
         beat: stage.playing ? stage.beat : -1
         approaching: look.custom && stage.mode === "home"
         label: Qt.formatTime(clock.now, stage.hour12 ? "h:mm ap" : "hh:mm").replace(/ ?[ap]\.?m\.?$/i, "")
-        x: cx - width / 2 + drag.dx + stage.lean.x * 5 * stage.u
-        y: cy - height / 2 + drag.dy + stage.lean.y * 5 * stage.u
+        property real nudgeX: 0
+        property real nudgeY: 0
+        x: cx - width / 2 + drag.dx + nudgeX + stage.lean.x * 5 * stage.u
+        y: cy - height / 2 + drag.dy + nudgeY + stage.lean.y * 5 * stage.u
+        SequentialAnimation {
+            id: nudge
+            property real toX
+            property real toY
+            ParallelAnimation {
+                NumberAnimation { target: logo; property: "nudgeX"; to: nudge.toX; duration: 180; easing.type: Easing.OutCubic }
+                NumberAnimation { target: logo; property: "nudgeY"; to: nudge.toY; duration: 180; easing.type: Easing.OutCubic }
+            }
+            ParallelAnimation {
+                NumberAnimation { target: logo; property: "nudgeX"; to: 0; duration: 600; easing.type: Easing.OutBack; easing.overshoot: 1.3 }
+                NumberAnimation { target: logo; property: "nudgeY"; to: 0; duration: 600; easing.type: Easing.OutBack; easing.overshoot: 1.3 }
+            }
+        }
         width: size
-        visible: stage.mode !== "leave"
+        visible: !stage.leaving
         Item { id: clock; property date now: new Date(); property real bpm: 0; Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: { const d = new Date(); if (d.getMinutes() !== clock.now.getMinutes() || d.getHours() !== clock.now.getHours()) clock.now = d; } } }
         transform: Scale {
             origin { x: logo.width / 2; y: logo.height / 2 }
@@ -444,6 +498,11 @@ Item {
             NumberAnimation { target: logo; property: "kick"; to: 1; duration: 800; easing.type: Easing.OutElastic; easing.amplitude: 1.1; easing.period: 0.35 }
         }
         NumberAnimation { id: flash; target: logo; property: "flash"; from: 0.8; to: 0; duration: 600; easing.type: Easing.OutQuad }
+        SequentialAnimation {
+            id: knock
+            NumberAnimation { target: logo; property: "give"; to: 1.07; duration: 100; easing.type: Easing.OutQuad }
+            NumberAnimation { target: logo; property: "give"; to: 1; duration: 500; easing { type: Easing.OutBack; overshoot: 1.3 } }
+        }
         MouseArea {         // drag it and it springs back
             id: drag
             property real dx: 0
@@ -683,7 +742,15 @@ Item {
         shown: stage.mode === "leave"
         onStay: stage.back()
         onPlain: what => { session[what](); stage.mode = "home"; }
-        onConfirmed: what => exit.start(what)
+        onConfirmed: what => stage.part(what)
+    }
+    Farewell {
+        id: bye
+        x: stage.usable.x; y: stage.usable.y; width: stage.usable.width; height: stage.usable.height
+        look: look; link: link; u: Math.min(stage.usable.width / 1920, stage.usable.height / 1080); calm: stage.relax; hour12: stage.hour12
+        shown: stage.mode === "bye"
+        onStay: stage.go("home")
+        onPicked: what => { if (!exit.running) exit.start(what); }
     }
     Settings {
         id: settings

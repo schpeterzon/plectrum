@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "Window Management",
+        "Description": "Every open window as a beatmap card: search them, sort them onto desktops, and go back into one",
+        "EnabledByDefault": false,
+        "Id": "plectrum_overview",
+        "License": "GPL-2.0-or-later",
+        "Name": "Plectrum Overview"
+    },
+    "X-KDE-Ordering": 70,
+    "X-KWin-Border-Activate": true,
+    "X-Plasma-API": "declarativescript"
+}

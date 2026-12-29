@@ -11,6 +11,79 @@ while [ $# -gt 0 ]; do
 done
 in_plasma || die "Run this inside a Plasma session."
 
+# --- Plectrum's window effects stand in for KDE's, each with its own switch in band.conf
+MOTION="fly:plectrum_fly:squash:magiclamp glide:plectrum_glide:slide:fadedesktop grow:plectrum_grow:fadingpopups:slidingpopups overview:plectrum_overview:overview"
+motion() {      # settings, or (after KWin has read them) loaded
+    local m key ours theirs e
+    for m in $MOTION; do
+        key=${m%%:*} m=${m#*:} ours=${m%%:*} theirs=${m#*:}; theirs=${theirs//:/ }
+        if yes "$key"; then
+            if [ "$1" = settings ]; then
+                setk kwinrc "[Plugins]" "${ours}Enabled" true
+                for e in $theirs; do setk kwinrc "[Plugins]" "${e}Enabled" false; done
+            else
+                for e in $theirs; do kwin_call /Effects org.kde.kwin.Effects unloadEffect s "$e"; done
+                kwin_call /Effects org.kde.kwin.Effects loadEffect s "$ours"
+            fi
+        elif [ "$1" = settings ]; then
+            setk kwinrc "[Plugins]" "${ours}Enabled" false
+            for e in $theirs; do restore kwinrc "[Plugins]" "${e}Enabled"; done
+        else
+            kwin_call /Effects org.kde.kwin.Effects unloadEffect s "$ours"
+            for e in $theirs; do kde_effect "$e"; done
+        fi
+    done
+}
+# the corners and edges that open KDE's overview open ours. Once: from then on System Settings > Screen Edges has the word
+overview_corners() {
+    local k v g
+    yes overview && ! rawget kwinrc "[Effect-plectrum_overview]" BorderActivate >/dev/null || return 0
+    for k in BorderActivate=7 TouchBorderActivate=; do
+        v=$(kreadconfig6 --file kwinrc --group Effect-overview --key "${k%%=*}" --default "${k#*=}")
+        g=$(kreadconfig6 --file kwinrc --group Effect-overview --key "Grid${k%%=*}")       # KDE's grid view had its own
+        setk kwinrc "[Effect-plectrum_overview]" "${k%%=*}" "$v${v:+${g:+,}}$g"
+    done
+}
+
+# --- the lock screen. KDE's locker takes its look from a shell package, and which one it is it learns from a variable. Only
+# KWin gets that variable (ksmserver on X11), so Plasma itself never sees it, and it counts from the next login. A program
+# KWin starts by a shortcut inherits it though: the link makes sure that Plasma, started again from there, finds your desktop.
+lock_screen() {
+    local u d=
+    for u in plasma-kwin_wayland plasma-ksmserver; do
+        d="$CONF/systemd/user/$u.service.d"
+        if yes lock && [ -f "$DATA/plasma/shells/org.plectrum.lock/metadata.json" ]; then
+            mkdir -p "$d"; printf '# Plectrum'"'"'s lock screen (the settings switch it off, plectrum uninstall removes it)\n[Service]\nEnvironment=PLASMA_DEFAULT_SHELL=org.plectrum.lock\n' >"$d/plectrum.conf"
+        else rm -f "$d/plectrum.conf"; rmdir "$d" 2>/dev/null; fi
+    done
+    [ -e "$CONF/$LAYOUT" ] && [ ! -L "$CONF/$LOCK_LAYOUT" ] && ln -sf "$LAYOUT" "$CONF/$LOCK_LAYOUT"
+    systemctl --user daemon-reload 2>/dev/null
+}
+
+# --- KDE's own apps in the skin's shapes, if somebody asks for it and Plasma has Union. The style is one file that reads
+# KDE's and then ours; the colours come from the colour scheme, so a new skin has nothing to do here
+union_style() {
+    local from from_css to css
+    if yes app_style no && from=$(union_breeze) && [ -f "$HOME_P/union/plectrum/contents/css/osu.css" ]; then
+        case $from in */contents) to=$UNION_NEW css=contents/ from_css=$from/css/style.css ;; *) to=$UNION_OLD css= from_css=$from/style.css ;; esac
+        [ -e "$to" ] && [ ! -f "$to/plectrum" ] && { say "You have a style of your own in $to, so KDE's apps keep it."; return 0; }
+        union_forget
+        mkdir -p "$to/$css"
+        cp -r --no-preserve=mode "$from/images" "$to/$css" 2>/dev/null       # the tick and the dot: Union looks for them next to the style
+        if [ -n "$css" ]; then mkdir -p "$to/${css}css"; cp "$HOME_P/union/plectrum/metadata.json" "$to/"; css=${css}css/; fi
+        cp "$HOME_P/union/plectrum/contents/css/osu.css" "$to/$css"
+        printf '/* Plectrum made this: KDE'"'"'s own style, then ours (the settings switch it off, plectrum uninstall removes it) */\n@import "%s";\n@import "osu.css";\n' "$from_css" >"$to/${css}style.css"
+        : >"$to/plectrum"
+        note kdeglobals "[KDE]" unionStyle; kwriteconfig6 --notify --file kdeglobals --group KDE --key unionStyle plectrum
+        setk kdeglobals "[KDE]" widgetStyle Union
+    elif noted kdeglobals "[KDE]" widgetStyle; then
+        restore kdeglobals "[KDE]" widgetStyle
+        kwriteconfig6 --notify --file kdeglobals --group KDE --key unionStyle breeze       # open apps hear of it
+        restore kdeglobals "[KDE]" unionStyle
+        union_forget
+    fi
+}
+
 # --- what the settings panel asks of KDE (band.conf): runs after a full apply too
 prefs() {
     local mods size base t big small anim
@@ -40,7 +113,24 @@ prefs() {
     setk kdeglobals "[WM]" activeFont "Quicksand,$big,-1,5,700,0,0,0,0,0,0,0,0,0,0,1"
     # Flashlight: only the window you are using stays lit (the plectrum_strike effect does it)
     if on FL; then setk kwinrc "[Effect-plectrum_strike]" Flashlight true; else restore kwinrc "[Effect-plectrum_strike]" Flashlight; fi
+    motion settings
+    overview_corners
+    # where a dragged window will land. KWin keeps the one it started with, so this shows from the next login on.
+    lock_screen
+    if yes snap_zone; then setk kwinrc "[Outline]" QmlPath plectrum/kwin/outline/outline.qml; else restore kwinrc "[Outline]" QmlPath; fi
+    # Alt+Tab: KWin reads its choice again with the rest
+    if yes switcher; then setk kwinrc "[TabBox]" LayoutName org.plectrum.windows; else restore kwinrc "[TabBox]" LayoutName; fi
+    # KDE's popup for the volume, brightness and other keys: band/osd.py shows ours. Plasma 6.8 notices at once, older ones at the next login
+    if yes osd; then
+        note plasmarc "[OSD]" Enabled
+        kwriteconfig6 --notify --file plasmarc --group OSD --key Enabled false
+    elif noted plasmarc "[OSD]" Enabled; then
+        kwriteconfig6 --notify --file plasmarc --group OSD --key Enabled true
+        restore plasmarc "[OSD]" Enabled
+    fi
+    union_style
     refresh
+    motion loaded
     busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 3 0 2>/dev/null       # settings, animation speed among them
     kwin_call /Effects org.kde.kwin.Effects reconfigureEffect s plectrum_strike
     # the panels with Plectrum's widgets in them: their style, and Hidden hides them until the pointer touches the edge
@@ -81,6 +171,18 @@ if [ "$only" != cursor ]; then
     python3 "$HOME_P/band/skin.py" use "${skin:-default}" >/dev/null || { [ -z "$only" ] && python3 "$HOME_P/band/skin.py" use default >/dev/null; } || exit 1
 fi
 key=$(look key); [ -n "$key" ] || die "There is no skin yet. Run the installer again."
+# a change of skin runs over the desktop as a wave (Wash.qml). KDE recolours the windows in one frame, so
+# plectrum_strike keeps the old picture of them until everything is ready, then fades it out. KWin's own Blend Changes
+# would lay the old desktop over the wave, so it waits outside meanwhile
+wave() {
+    [ "$only" = 1 ] && yes wave || return 0
+    [ "$1" = go ] || kwin_call /Effects org.kde.kwin.Effects unloadEffect s blendchanges
+    write kwinrc "[Effect-plectrum_strike]" Wave "$1 $(date +%s%N)"
+    kwin_call /Effects org.kde.kwin.Effects reconfigureEffect s plectrum_strike
+    [ "$1" = hold ] || kde_effect blendchanges
+}
+trap 'wave go' EXIT
+wave hold
 pointer=$(look skinCursor)
 grep -qsiE '^ *skin_cursor *= *(no|off|false|0)' "$CONF/plectrum/band.conf" && pointer=
 note kcminputrc "[Mouse]" cursorTheme
@@ -129,6 +231,7 @@ if [ -f "$HOME_P/terminal.wanted" ] && have kitty; then      # install.sh --term
 fi
 busctl --user call org.plectrum.Band /org/plectrum/Band org.plectrum.Band Skin >/dev/null 2>&1     # desktop, launcher and sounds
 if [ -n "$only" ]; then refresh; exit 0; fi
+trap - EXIT
 
 # --- style, type, splash, sound
 note plasmarc "[Theme]" name
@@ -167,7 +270,7 @@ for kv in Stiffness=12 Drag=82 MoveFactor=14 XTesselation=30 YTesselation=30 Mov
 done
 kwin_call /Scripting org.kde.kwin.Scripting unloadScript s plectrum_events     # an update brings a new one: load it again
 refresh
-for e in scale glide fade; do kwin_call /Effects org.kde.kwin.Effects unloadEffect s $e; done
+for e in scale glide fade plectrum_strike plectrum_fly plectrum_glide plectrum_grow plectrum_overview; do kwin_call /Effects org.kde.kwin.Effects unloadEffect s $e; done     # ours too: an update brings new ones
 for e in plectrum_strike wobblywindows; do kwin_call /Effects org.kde.kwin.Effects loadEffect s $e; kwin_call /Effects org.kde.kwin.Effects reconfigureEffect s $e; done
 
 # Alt+Space opens Plectrum's search bar: KRunner keeps Alt+F2 and the Search key

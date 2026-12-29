@@ -42,9 +42,10 @@ Mix and match the flags after `sh -s --`.
 | `--skin ~/Downloads/MySkin.osk` | Start with a skin file, archive or folder. |
 | `--terminal` | Set up kitty as KDE’s terminal and zsh as your login shell. |
 | `--taps` | Install a system service for typing sounds and a combo counter. [What it sees](docs/guide.md#good-to-know) |
+| `--login-screen` | Your skin on the login screen too. Needs SDDM. |
 | `--reset-layout` | Reapply the layout on update. |
 
-The installer may ask for `sudo` to install packages. On image-based Fedora systems, reboot and run it again if prompted. On [NixOS](docs/guide.md#nixos), configure osu!lazer, the typing service and your shell separately.
+The installer may ask for `sudo` to install packages. On image-based Fedora systems, reboot and run it again if prompted. On [NixOS](docs/guide.md#nixos), configure osu!lazer, the typing service, the login screen and your shell separately.
 
 </details>
 
@@ -278,7 +279,47 @@ Unread counts and copy or download progress show on the icon. Colours, size, win
   <img src="docs/previews/windows.webp" width="100%" alt="A themed Dolphin window flexes as it moves across the clock">
 </picture>
 
+**Alt+Tab is song select.** Every open window is a row, with a live picture of the one you are on. Let go of <kbd>Alt</kbd> to switch.
+
+![Alt+Tab with five windows as a song select, and a live picture of the text editor](docs/switcher.jpg)
+
+**<kbd>Meta</kbd>+<kbd>W</kbd> turns every window into a beatmap card.** Type to search, click a card to go to its window, or drag it onto a desktop to move it there. The screen corner opens it too.
+
+![The overview: seven windows as beatmap cards, with a search field and the desktops above them](docs/overview.jpg)
+
+<details>
+<summary><strong>What else moves</strong></summary>
+
+| Do this | What happens |
+| --- | --- |
+| Minimise a window | It flies into its hit circle on the taskbar, and out of it again. |
+| Drag a window to an edge | A zone in your accent colour shows where it will land. |
+| Change virtual desktop | The windows slide past one after another, and a pill counts along. |
+| Open a menu or a popup | It grows from what you clicked. |
+| Pick another skin | The colours run over the desktop as a wave. |
+| <kbd>F2</kbd>, <kbd>Del</kbd>, <kbd>Esc</kbd> in Alt+Tab or the overview | A random window, close this one, stay where you were. |
+
+Each has its switch under **Settings → Windows**. There you can also give Dolphin, System Settings and KDE’s other apps osu!lazer’s buttons and switches (Plasma 6.7 or newer).
+
 Turn off **Wobbly Windows** under KDE’s **System Settings → Desktop Effects** to keep the frames without the bounce.
+
+</details>
+
+## <img src="docs/previews/ui/hit-popups.svg" width="44" align="absmiddle" alt="">Popups
+
+**Notifications slide in like osu!’s.** A file being copied fills a ring, and the volume and brightness keys show theirs over every window.
+
+![Notifications and the volume ring, break time, a snap zone, and two desktops gliding past](docs/popups.jpg)
+
+**Break time** dims the screen after an hour at the computer and counts down five minutes. Any key skips it. Switch it on under **Settings → Popups**. [All the popups](docs/guide.md#popups)
+
+## <img src="docs/previews/ui/hit-lock.svg" width="44" align="absmiddle" alt="">Login to lock
+
+**One circle, from the first screen to the last.** It waits while the desktop loads and becomes the clock. On the lock screen every letter of your password is a hit circle, and when you leave you get the results of your day.
+
+![The login screen, the loading screen, the lock screen and the results when you leave](docs/circle.jpg)
+
+KDE still checks your password. The login screen belongs to the whole computer, so it changes only if you install with `--login-screen`. [How that works](docs/guide.md#from-login-to-lock)
 
 ## <img src="docs/previews/ui/hit-terminal.svg" width="44" align="absmiddle" alt="">Terminal
 

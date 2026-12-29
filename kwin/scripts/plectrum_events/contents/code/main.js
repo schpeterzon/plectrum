@@ -2,7 +2,8 @@
 // leaderboard) and the name of the screen the pointer is on. Never a window title or anything inside a window.
 const BAND = ["org.plectrum.Band", "/org/plectrum/Band", "org.plectrum.Band"];
 function play(what) { callDBus(...BAND, "Sound", what, 0); }
-function real(w) { return (w.normalWindow || w.dialog) && !w.skipTaskbar && w.managed !== false; }
+// no program and no name: a window of KWin's own, like the one for Alt+Tab
+function real(w) { return (w.normalWindow || w.dialog) && !w.skipTaskbar && w.managed !== false && !(w.pid === -1 && !String(w.resourceClass)); }
 function watch(w) {
     if (!real(w))
         return;

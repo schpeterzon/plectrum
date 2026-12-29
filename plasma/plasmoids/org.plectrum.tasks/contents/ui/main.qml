@@ -20,6 +20,7 @@ PlasmoidItem {
     readonly property bool centred: cfg.task_align === "centre"
     readonly property bool bouncy: cfg.task_beat !== false
     readonly property bool numbers: cfg.task_numbers === true
+    readonly property bool flies: cfg.fly !== false         // KWin's effect plectrum_fly brings minimised windows here
     readonly property string preview: cfg.task_preview || "pictures"
     readonly property bool upright: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property real thick: upright ? width : height

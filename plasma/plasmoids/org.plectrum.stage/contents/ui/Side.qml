@@ -48,6 +48,9 @@ Item {
     property int screenIndex: 1
     property point origin: Qt.point(0, 0)
     property size desktop: Qt.size(width, height)
+    property point desk: Qt.point(0, 0)
+    property size desks: Qt.size(1, 1)
+    Travel { id: travel; on: link.config.glide !== false; desk: side.desk; desks: side.desks }
 
     readonly property real u: Math.max(0.4, Math.min(width / 1920, height / 1080))
     readonly property var np: link.np
@@ -76,7 +79,16 @@ Item {
         else if (view === "board") link.send({ c: "board" });
     }
 
-    Look { id: look; skin: side.screenSkin && side.screenLook ? side.screenLook : link.look }
+    // the skin of this screen: its own or the desktop's. A new one spreads from the middle (Wash.qml)
+    readonly property var wanted: side.screenSkin && side.screenLook ? side.screenLook : link.look
+    property var worn: null
+    property Item wash: null
+    onWantedChanged: {
+        const l = wanted, mid = Qt.point(width / 2, height / 2);
+        if (!worn || !l || !wash || asleep || !visible || link.config.wave === false) worn = l;
+        else wash.start(() => { side.worn = l; wash.tint = look.c.accent; }, mid, mid, null);
+    }
+    Look { id: look; skin: side.worn }
     // what this screen shows and how, for the desktop's settings, which can change it from the main screen
     readonly property var report: ({
         no: side.screenIndex, name: side.screenName, role: side.role,
@@ -178,12 +190,13 @@ Item {
         visible: !side.ownWallpaper
         layer.enabled: side.view === "visualiser" && (side.conf.visBlur || 0) > 0.01
         layer.effect: MultiEffect { blurEnabled: true; blur: side.conf.visBlur || 0; blurMax: 64; autoPaddingEnabled: false }
-        Field { anchors.fill: parent; visible: !photo.ready && beatmap.cover < 1; look: look; unit: side.u; time: side.time; pulse: side.pulse; origin: side.origin }
+        Field { anchors.fill: parent; visible: !photo.ready && beatmap.cover < 1; look: look; unit: side.u; time: side.time; pulse: side.pulse; origin: Qt.point(side.origin.x + travel.x * 134, side.origin.y + travel.y * 134) }
         Image {
             id: photo
             readonly property bool ready: status === Image.Ready && String(source) !== ""
-            readonly property real zoom: 0.02
-            x: -width * zoom / 2 + side.lean.x * width * zoom / 2; y: -height * zoom / 2 + side.lean.y * height * zoom / 2
+            readonly property real zoom: travel.many ? 0.05 : 0.02
+            x: (parent.width - width) / 2 + side.lean.x * parent.width * 0.01 - travel.acrossX * parent.width * 0.015
+            y: (parent.height - height) / 2 + side.lean.y * parent.height * 0.01 - travel.acrossY * parent.height * 0.015
             width: parent.width * (1 + zoom); height: parent.height * (1 + zoom)
             source: look.pic("background") ? look.pic("background").src : ""
             fillMode: Image.PreserveAspectCrop

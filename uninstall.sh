@@ -12,6 +12,12 @@ elif [ -f /etc/systemd/system/plectrum-taps.service ]; then
     sudo systemctl disable --now plectrum-taps.service >/dev/null 2>&1
     sudo rm -rf /etc/systemd/system/plectrum-taps.service /usr/local/lib/plectrum; sudo systemctl daemon-reload
 fi
+if [ -e /etc/NIXOS ] && [ -d /run/current-system/sw/share/sddm/themes/plectrum ]; then
+    say "The login screen comes from your configuration.nix: take services.plectrum-login out of it and run sudo nixos-rebuild switch."
+elif [ -d /usr/share/sddm/themes/plectrum ] && [ -O /var/lib/plectrum/login ]; then
+    say "Putting your login screen back (needs sudo)"
+    sudo bash "$HOME_P/sddm/login.sh" off
+fi
 say "Putting your settings back"
 # kitty and zsh: take out our lines; a file we made and you never added to goes too
 k="$CONF/kitty/kitty.conf"
@@ -49,12 +55,16 @@ if [ -f "$UNDO" ]; then
         if [ "$was" = - ]; then unset_key "$file" "$group" "$key"; else write "$file" "$group" "$key" "${was#=}"; fi
     done <"$UNDO"
 fi
+unset_key kwinrc "[Effect-plectrum_strike]" Wave        # apply.sh talks to our effect through it
+union_forget
+for u in plasma-kwin_wayland plasma-ksmserver; do rm -f "$CONF/systemd/user/$u.service.d/plectrum.conf"; rmdir "$CONF/systemd/user/$u.service.d" 2>/dev/null; done
+[ -L "$CONF/$LOCK_LAYOUT" ] && rm -f "$CONF/$LOCK_LAYOUT"
 if [ -n "$live" ]; then
     refresh
     icons_changed "$(kreadconfig6 --file kdeglobals --group Icons --key Theme --default breeze)"
-    for e in plectrum_strike wobblywindows; do [ "$(kreadconfig6 --file kwinrc --group Plugins --key ${e}Enabled --default false)" = true ] || kwin_call /Effects org.kde.kwin.Effects unloadEffect s $e; done
+    for e in plectrum_strike plectrum_fly plectrum_glide plectrum_grow plectrum_overview wobblywindows; do [ "$(kreadconfig6 --file kwinrc --group Plugins --key ${e}Enabled --default false)" = true ] || kwin_call /Effects org.kde.kwin.Effects unloadEffect s $e; done
     for e in scale glide fade; do kwin_call /Effects org.kde.kwin.Effects reconfigureEffect s $e; done
-    [ "$(kreadconfig6 --file kwinrc --group Plugins --key scaleEnabled --default true)" = true ] && kwin_call /Effects org.kde.kwin.Effects loadEffect s scale
+    for e in scale squash magiclamp slide fadedesktop fadingpopups slidingpopups overview; do kde_effect $e; done
     kwin_call /Scripting org.kde.kwin.Scripting unloadScript s plectrum_events
     shell_stop
 fi
@@ -63,9 +73,9 @@ if [ -f "$HOME_P/views.before" ]; then     # panel size, auto-hide and so on
     views='/^\[/{v = /^\[PlasmaViews\]/} v == want'
     { awk -v want=0 "$views" "$CONF/plasmashellrc"; awk -v want=1 "$views" "$HOME_P/views.before"; } >"$HOME_P/views.new" 2>/dev/null && cat "$HOME_P/views.new" >"$CONF/plasmashellrc"
 fi
-rm -rf "$DATA"/plasma/plasmoids/org.plectrum.* "$DATA/plasma/look-and-feel/org.plectrum.desktop" "$DATA/plasma/desktoptheme/plectrum" "$DATA"/aurorae/themes/plectrum-* \
+rm -rf "$DATA"/plasma/plasmoids/org.plectrum.* "$DATA/plasma/look-and-feel/org.plectrum.desktop" "$DATA/plasma/shells/org.plectrum.lock" "$DATA/plasma/desktoptheme/plectrum" "$DATA"/aurorae/themes/plectrum-* \
     "$DATA"/color-schemes/Plectrum*.colors "$DATA"/konsole/Plectrum* "$HOME"/.icons/Plectrum* "$DATA/icons/plectrum-panel" "$DATA/icons/hicolor/scalable/apps/plectrum.svg" "$DATA/sounds/plectrum" "$DATA/fonts/plectrum" \
-    "$DATA/mime/packages/plectrum-osk.xml" "$DATA/applications/plectrum-skin.desktop" "$DATA/applications/plectrum-update.desktop" "$DATA/kwin/effects/plectrum_strike" "$DATA/kwin/scripts/plectrum_events" "$CONF/systemd/user/plectrum-band.service" "$CONF/autostart/plectrum-setup.desktop" \
+    "$DATA/mime/packages/plectrum-osk.xml" "$DATA/applications/plectrum-skin.desktop" "$DATA/applications/plectrum-update.desktop" "$DATA"/kwin/effects/plectrum_* "$DATA/kwin/scripts/plectrum_events" "$DATA/kwin/tabbox/org.plectrum.windows" "$CONF/systemd/user/plectrum-band.service" "$CONF/autostart/plectrum-setup.desktop" \
     "$CONF/plectrum" "${XDG_CACHE_HOME:-$HOME/.cache}/plectrum" "${XDG_STATE_HOME:-$HOME/.local/state}/plectrum" "$HOME/.local/bin/plectrum" "$HOME_P"
 fc-cache "$DATA/fonts" >/dev/null 2>&1
 update-mime-database "$DATA/mime" >/dev/null 2>&1; update-desktop-database "$DATA/applications" >/dev/null 2>&1

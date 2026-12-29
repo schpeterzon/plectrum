@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "Virtual Desktop Switching Animation",
+        "Description": "Going to another virtual desktop, windows glide past one after another",
+        "EnabledByDefault": false,
+        "Id": "plectrum_glide",
+        "License": "GPL-2.0-or-later",
+        "Name": "Plectrum Glide"
+    },
+    "X-KDE-Ordering": 50,
+    "X-KWin-Exclusive-Category": "desktop-animations",
+    "X-Plasma-API": "javascript"
+}

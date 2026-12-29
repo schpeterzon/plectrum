@@ -29,6 +29,7 @@ class Board:
         self.days = self._load()
         self.app, self.since, self.paused = None, time.monotonic(), False
         self.names = {}             # id -> (name, icon, launchable id) from its .desktop file
+        self.last = {}              # id -> when it was last in front
         self.dirty = False
 
     def _load(self):
@@ -54,6 +55,8 @@ class Board:
         app = (app or "").removesuffix(".desktop")
         with self.lock:
             self._bank()
+            if self.app:
+                self.last[self.app] = int(time.time())
             self.app = None if app in SKIP else app
 
     def pause(self, on):
@@ -97,6 +100,13 @@ class Board:
             else:
                 self.names[app] = (app.rsplit(".", 1)[-1].replace("-", " ").title(), "application-x-executable", "")
         return self.names[app]
+
+    def about(self, apps):
+        """For the window switcher: id -> [name, seconds in front today, when it was last in front]."""
+        with self.lock:
+            self._bank()
+            now = dict(self.days.get(today(), {}))
+        return {app: [self._about(app)[0], int(now.get(app, 0)), self.last.get(app, 0)] for app in apps}
 
     def message(self, n=8):
         with self.lock:

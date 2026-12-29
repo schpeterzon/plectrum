@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "KWin/WindowSwitcher",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Description": "Your windows as osu!'s song select",
+        "Icon": "preferences-system-windows-switcher",
+        "Id": "org.plectrum.windows",
+        "License": "GPL-2.0-or-later",
+        "Name": "Plectrum: song select",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "declarativeappletscript"
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- From kwinrc [Effect-plectrum_overview]: the screen edges and corners that open the overview, numbered like KWin's
+     own (0 is the top edge, then clockwise; 7 is the top left corner). System Settings > Screen Edges writes them. -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="">
+    <entry name="BorderActivate" type="IntList"><default></default></entry>
+    <entry name="TouchBorderActivate" type="IntList"><default></default></entry>
+  </group>
+</kcfg>

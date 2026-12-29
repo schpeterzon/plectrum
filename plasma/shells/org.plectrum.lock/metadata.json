@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Shell",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "",
+        "Description": "Only the lock screen of Plectrum. KDE's own screen locker uses it and checks the password",
+        "Id": "org.plectrum.lock",
+        "License": "MIT",
+        "Name": "Plectrum lock screen",
+        "Version": "2.0"
+    },
+    "X-Plasma-APIVersion": "2"
+}
