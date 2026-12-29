@@ -28,9 +28,12 @@ import tempfile
 import time
 import wave
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageChops
+
+from sharp import sharp
 
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -41,6 +44,7 @@ LOOKS = os.path.join(HOME, "looks")
 SR = 48000
 Image.MAX_IMAGE_PIXELS = 48_000_000         # Pillow refuses anything above twice this
 MAX_FILE, MAX_FILES = 64 << 20, 20000
+BIG = 1280          # how wide the clock's circle is drawn: a little more than it takes up on a 4K screen
 FORMATS = ("PNG", "JPEG", "BMP", "GIF", "WEBP")
 
 # osu!'s own menu colours: apps, files, web, music, leave
@@ -275,7 +279,8 @@ def combos(skin):
 
 
 def digits(skin, prefix):
-    """Ten pictures of equal height, or None if this skin hides its numbers or draws whole circles with them."""
+    """Ten pictures of equal height, each also with room for its shadow, and how much room that is; or None if this
+    skin hides its numbers or draws whole circles with them."""
     got = [skin.image(f"{prefix}-{i}") for i in range(10)]
     if not all(got):
         return None
@@ -291,12 +296,17 @@ def digits(skin, prefix):
         return None
     if len({hashlib.md5(i.crop(b).tobytes()).digest() for i, b in zip(ims, boxes)}) < 8:       # dots
         return None
-    out = []
+    out, room = [], max(2, round((end - top) * 0.10))
     for im, b in zip(ims, boxes):
-        g = Image.new("RGBA", (b[2] - b[0] + 2, end - top + 2))
-        g.paste(im.crop((b[0], 0, b[2], im.height)), (1, (H - im.height) // 2 - top + 1))
-        out.append(g)
-    return out
+        w, h, y = b[2] - b[0] + 2, end - top + 2, (H - im.height) // 2 - top + 1
+        g, large = Image.new("RGBA", (w, h)), Image.new("RGBA", (w + 2 * room, h + 2 * room))
+        g.paste(im.crop((b[0], 0, b[2], im.height)), (1, y))
+        large.paste(im.crop((b[0] - room, 0, b[2] + room, im.height)), (1, y + room))
+        # a glow or a shadow runs out in that room instead of stopping at a straight line
+        fx, fy = (np.clip(np.minimum(np.arange(n) + 1, n - np.arange(n)) / (room + 1), 0, 1) for n in large.size)
+        large.putalpha(ImageChops.multiply(large.getchannel("A"), Image.fromarray((np.outer(fy, fx) * 255).astype(np.uint8))))
+        out.append((g, large))
+    return out, room / (end - top + 2)
 
 
 def instafade(skin):
@@ -439,6 +449,11 @@ def build(skin, out, parts=None, opts=None, light=False):
         (im.convert("RGB").save(f, quality=93) if jpg else im.save(f, compress_level=3))
         look["images"][key] = {"src": "file://" + f, "w": round(im.width / scale, 2), "h": round(im.height / scale, 2)}
 
+    def draw_large(job):
+        key, im, size, width = job
+        im = sharp(im, width)
+        keep(key + "Big", im, im.width / size)
+
     back = None
     if bgs:
         back = bgs.image("menu-background")
@@ -466,28 +481,38 @@ def build(skin, out, parts=None, opts=None, light=False):
     look["colours"] = palette(hue, accent, combo, grey, opts.get("hard", False))
     look["menu"] = menu_colours(ask or [accent], accent) if col or own else MENU
     look["hard"] = bool(opts.get("hard"))
+    large = []          # what the desktop's clock shows: (key, picture, its size in osu! pixels, how wide to draw it)
 
     cs = sk("circle")
     hc = hit_circle(cs, combo[0]) if cs else None
     if hc:
         look["circle"] = round(hc[2] / 118, 4)          # osu! draws a 118 px circle on a 128 px picture
         keep("circle", hc[0]), keep("overlay", hc[1])
+        large += [(k, im, hc[2], BIG) for k, im in (("circle", hc[0]), ("overlay", hc[1])) if im.getchannel("A").getextrema()[1] > 2]
         if hc[3]:                                       # for circles in every combo colour: the taskbar's
             keep("plain", hc[3], cap=256)
         look["overlayAbove"] = cs.flag("general", "hitcircleoverlayabovenumber", True) and cs.flag("general", "hitcircleoverlayabovenumer", True)
     if cs:
         ap = cs.image("approachcircle")
         if ap:
-            keep("approach", tint(ap[0], combo[0]), ap[1])
+            ring = tint(ap[0], combo[0])
+            keep("approach", ring, ap[1])
+            large.append(("approach", ring, ap[0].width / ap[1], BIG))
             keep("approachplain", ap[0], ap[1], cap=256)
         elif ap is False:
             look["noApproach"] = True
     ns = sk("numbers")
     if ns:
         fonts = ns.ini.get("fonts", {})
-        font = digits(ns, fonts.get("hitcircleprefix") or "default") or digits(ns, fonts.get("scoreprefix") or "score")
-        for i, im in enumerate(font or []):
+        font, room = digits(ns, fonts.get("hitcircleprefix") or "default") or digits(ns, fonts.get("scoreprefix") or "score") or ([], 0)
+        for i, (im, wide) in enumerate(font):
             keep(f"digit{i}", im)
+            large.append((f"digit{i}", wide, wide.width, round(wide.width / wide.height * BIG * 0.36)))
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(draw_large, large))
+    for i in range(10 if ns and font else 0):           # that room lies outside the digit
+        d = look["images"][f"digit{i}Big"]
+        d.update(w=look["images"][f"digit{i}"]["w"], h=look["images"][f"digit{i}"]["h"], room=round(room, 4))
     panels = None
     for part, pics in PICTURES.items():
         ps = sk(part)
@@ -610,7 +635,6 @@ def card(sid, path):
 
 
 def listing():
-    from concurrent.futures import ThreadPoolExecutor
     os.makedirs(CACHE, exist_ok=True)
 
     def safe(kv):
@@ -773,7 +797,7 @@ def screen_look(sid):
     path = collection().get(sid)
     if not path:
         raise ValueError("That skin is gone")
-    stamp = f"{sid}-{int(os.path.getmtime(path))}"
+    stamp = f"{sid}-{int(os.path.getmtime(path))}-2"        # 2: with the clock's large pictures
     out = os.path.join(SCREENS, stamp)
     try:
         with open(out + ".json") as f:
