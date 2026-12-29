@@ -11,6 +11,8 @@
       # the typing service (install.sh --taps): services.plectrum-taps = { enable = true; user = "you"; };
       nixosModules.default = import ./nix/taps.nix;
       nixosModules.taps = import ./nix/taps.nix;
+      # the login screen (install.sh --login-screen): services.plectrum-login = { enable = true; user = "you"; };
+      nixosModules.login = import ./nix/login.nix;
       # Python, mpv and the rest that install.sh builds on NixOS
       packages = each (pkgs: { default = import ./nix/deps.nix { inherit pkgs; }; });
     };

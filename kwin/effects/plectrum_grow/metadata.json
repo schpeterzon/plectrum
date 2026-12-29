@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "Appearance",
+        "Description": "Popups grow out of the icon you clicked and hand over to each other, menus unfold from the pointer",
+        "EnabledByDefault": false,
+        "Id": "plectrum_grow",
+        "License": "GPL-2.0-or-later",
+        "Name": "Plectrum Grow"
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "javascript"
+}

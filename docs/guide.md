@@ -43,6 +43,7 @@ To update, press *Update* in the settings: it is there when GitHub has something
 | `--skin FILE` | Start with this osu! skin (`.osk`, `.zip` or a skin folder) |
 | `--taps` | A hit sound for every key you press, and a combo counter |
 | `--terminal` | Also install kitty and zsh, make zsh your shell and kitty KDE's terminal (see [Terminal](#terminal)) |
+| `--login-screen` | The login screen gets your skin's circle too (see [From login to lock](#from-login-to-lock)). It needs SDDM and asks for `sudo`. |
 | `--keep-panel` | Leave your panels alone, and give other screens no panel of their own |
 | `--reset-layout` | Set up the panel and desktop again. A normal re-run updates Plectrum and leaves your layout as it is. |
 | `--no-osu` | Don't install or update osu!lazer |
@@ -52,7 +53,7 @@ To update, press *Update* in the settings: it is there when GitHub has something
 
 Turn on Plasma 6 in `configuration.nix` (`services.desktopManager.plasma6.enable = true;`), then use the same line as everywhere else. NixOS has no packages to install, so instead the script builds what Plectrum needs (Python with its libraries, mpv and a few small tools) with Nix, from your system's nixpkgs, into `~/.local/share/plectrum/env`. On a system with flakes and no channels, it takes nixpkgs from the flake registry. It needs no `sudo` and adds nothing to your system or your profile. Running the line again updates that too, and after `plectrum uninstall` the next garbage collection frees the space.
 
-Two options and osu!lazer touch the system, and on NixOS those belong in `configuration.nix`:
+Three options and osu!lazer touch the system, and on NixOS those belong in `configuration.nix`:
 
 - **osu!lazer** can't run as a downloaded AppImage on NixOS. nixpkgs has ppy's build as `osu-lazer-bin`, marked unfree, so allow that one package:
 
@@ -69,6 +70,13 @@ Two options and osu!lazer touch the system, and on NixOS those belong in `config
   ```
 
   With flakes, add the input `plectrum.url = "github:schpeterzon/plectrum";` and put `plectrum.nixosModules.default` in your modules. Then run `sudo nixos-rebuild switch`.
+- `--login-screen`: the theme for SDDM is a NixOS module as well (with flakes, `plectrum.nixosModules.login`).
+
+  ```nix
+  imports = [ "${builtins.fetchTarball "https://github.com/schpeterzon/plectrum/archive/main.tar.gz"}/nix/login.nix" ];
+  services.plectrum-login = { enable = true; user = "you"; };
+  ```
+
 - `--terminal`: kitty, zsh and your login shell come from `configuration.nix`. The script tells you what to add if they are missing:
 
   ```nix
@@ -91,15 +99,15 @@ Two options and osu!lazer touch the system, and on NixOS those belong in `config
 | **Meta key** | The app launcher. Type to search, use the arrows or the mouse, and press Enter. Tab switches category, F2 picks something at random, and right-click shows what you can do with an app: its own actions and recent files, Pin to the taskbar and Edit Application…. Drag the scroll bar at the right edge to move through a long list. A row under the pointer slides out, lights up and clicks, like a song in osu!. |
 | **Music** | Your songs as a list, with their covers and tabs for where they come from (see [Music from other apps](#music-from-other-apps)). Your Music folder is in it by itself; add others, like `/mnt/music`, under *Music* in the settings. Click a song to play it. Tab switches source, F2 picks one at random. A scroll bar at the right edge shows where you are in a long list: drag it, or click along it to jump there. A song from an osu! beatmap shows what osu!'s song select shows: its background behind the list (and on the desktop while it plays), who mapped it, its tempo, its hardest difficulty and that difficulty's circle size, HP drain, accuracy and approach rate. It starts playing at the beatmap's preview point. |
 | **osu! songs on the desktop** | A song from a beatmap beats to the map's own timing, not a guess. In its kiai time the circle flashes on every beat, throws triangles, the triangles behind it speed up, and the screen's edges flash left and right in turn. |
-| **Leave** | Restart and Shut down only happen if you hold the button. Lock, sleep and log out are below them. However you leave, even from KDE's own menus, a voice says "see you next time!", and it says "welcome back!" when you log in. |
+| **Leave** | Restart and Shut down only happen if you hold the button. Lock, sleep and log out are below them. Your day comes up as a results screen first (see [From login to lock](#from-login-to-lock)). However you leave, even from KDE's own menus, a voice says "see you next time!", and it says "welcome back!" when you log in. |
 | **Now playing** | The song at the top right. Point at it and buttons drop down: previous, play or pause, next and the music list. Click the line under the title to jump in the song. |
-| **Volume** | Scroll anywhere on the desktop and osu!'s volume meters come in from the left. Scroll over *music* or *effects* to change those instead of the speakers, and click the big one to mute. |
+| **Volume** | Scroll anywhere on the desktop and osu!'s volume meters come in from the left. Scroll over *music* or *effects* to change those instead of the speakers, and click the big one to mute. The volume, brightness and other keys show a ring over every window (see [Popups](#popups)). |
 | **Panel player** | Click to open, middle-click to pause, scroll to change song. When more than one app has a song loaded, pick which one it controls at the top. |
 | **Search** | Alt+Space, or the magnifier in the panel, drops a search bar from the top of the screen. It finds apps, files, settings and sums (type `=12*7`). Enter opens the top result, the arrows pick another, Esc closes it. On a sum, Enter copies the answer. KDE's own search keeps Alt+F2. |
 | **Clock** | The panel clock has a small clock face and shows how long you have been here. Click it for the time with seconds and a calendar: today is a hit circle, the arrows or the mouse wheel change month, and clicking the month's name comes back to today. |
 | **Taskbar** | Your pinned apps and open windows, in one of four styles: hit circles, a slider with a ball that rolls to the window in front, slanted plates with titles, or just the icons. An approach circle closes in while an app starts, a second and third window count up like a combo (2x, 3x), and the window in front moves with the beat. See [The taskbar](#the-taskbar). |
 | **Panel** | Dark like osu!'s toolbar. Volume, network, battery, brightness, notifications and the other tray icons are drawn in the same style and take the skin's colours. |
-| **Windows** | They spring up when they open and drop away when they close. Grab one by its title bar and it lifts a little and wobbles as you swing it, then settles back with a small bounce when you let go. Resizing stays steady. |
+| **Windows** | They spring up when they open and drop away when they close. Grab one by its title bar and it lifts a little and wobbles as you swing it, then settles back with a small bounce when you let go. Resizing stays steady. See [Windows](#windows) for the rest. |
 | **Files** | Meta+E opens Dolphin, and folders from other apps open in it too. It takes the skin's colours and plays the window sounds. |
 | **Keyboard on the desktop** | Space plays or pauses, Enter opens the menu, Esc goes back. Z, X, C, V and B are previous, play (from the start if it is already playing), pause, stop and next, as in osu!'s menu. |
 
@@ -126,7 +134,61 @@ A red badge is an app's own unread count, and a ring round the icon is the progr
 
 *Taskbar* in the settings has the style, the colours (the skin's combo, the accent, or each app's own), the size, window titles, whether it sits at the start or in the middle, and a switch for each of the things above. For a taskbar on another panel or screen, right-click that panel, *Add Widgets*, *Plectrum Taskbar*.
 
+### Windows
+
+![Alt+Tab: the open windows as a song select, with a live picture of the one you are on](switcher.jpg)
+
+| Do this | What happens |
+|---|---|
+| **Alt+Tab** | Your open windows as osu!'s song select: a row for each, and a live picture of the one you are on. Tab or the arrows move, Shift+Tab goes back, F2 picks one at random, Del closes it, Esc stays where you were. Let go of Alt to switch. The wheel and the mouse work too. |
+| **Minimise** | The window shrinks into its hit circle on the taskbar, and comes out of it again. |
+| **Drag to an edge or a corner** | A zone in your accent colour shows where the window will land and says so (*Right half*, *Top left quarter*). It lands with a small bounce. |
+| **Change virtual desktop** | The windows slide past, one a little after the other, and a pill with the desktops' numbers shows where you are. |
+| **Open a menu, a popup or a tooltip** | It grows out of the thing you clicked. |
+| **Wear another skin** | The new colours run over the desktop as a wave, from the point where you picked the skin. |
+
 ![A window bending as it is dragged across the desktop](wobble.jpg)
+
+*Windows* in the settings has a switch for each of these. Off gives you KDE's own way of doing it.
+
+**The overview**
+
+![The overview: seven windows as beatmap cards, with a search field and the desktops above them](overview.jpg)
+
+**Meta+W**, the top left corner of the screen, or four fingers up on a touchpad shows every window as a beatmap card with its live picture as the cover, also minimised ones and those on other desktops. If you changed that key or corner in KDE's settings, yours opens it. *System Settings*, *Screen Edges* lists it as *Plectrum Overview*.
+
+| Do this | What happens |
+|---|---|
+| **Type** | Only the windows whose title or app matches stay. Esc clears the search, and once more closes the overview. |
+| **Arrows and Enter, or a click** | Goes to that window: its card grows back into it. F2 picks one at random. |
+| **Drag a card onto a desktop** | Moves the window there. On the *+* it gets a new desktop, and you can drop it on another screen too. |
+| **Click a desktop, or Tab** | Shows only the windows on it. A second click goes there. Its cross removes the desktop. |
+| **Del, middle-click or the card's cross** | Closes the window. |
+
+**KDE's apps in your skin:** *Buttons and switches like osu!lazer's*, also under *Windows*, draws the buttons, switches, sliders and fields of Dolphin, System Settings and the others like osu!lazer's, in your skin's colours. It needs Union, KDE's new style engine, which comes with Plasma 6.7 and newer (some systems have it as a package called `union`), and is off until you switch it on.
+
+### Popups
+
+![Notifications and the volume ring over a window, break time, a snap zone, and the desktops gliding past](popups.jpg)
+
+- **Notifications** slide in at the side like osu!'s, each in the next combo colour, with a line that runs down until they leave. Copying a file fills a ring. Buttons, answering in place and dragging a screenshot out of it work as in KDE's, and KDE keeps its list in the tray as before. *Do not disturb*, the corner you chose and what each app may show are still set in KDE's settings.
+- **Volume, brightness and keys:** the keys show a ring at the left, over every window. The keyboard layout, the touchpad, Wi-Fi and the power profile show a small card.
+- **Break time:** osu! gives you a break in a long song, and this does it for a long stretch of work. After an hour at the computer without a pause, the screen dims and a countdown of five minutes runs, with how long you have been here. Any key skips it. It waits while something is in full screen or *Do not disturb* is on. This is off until you switch it on under *Popups*, where you also set how often and how long.
+
+*Popups* in the settings has a switch for each.
+
+### From login to lock
+
+![The login screen, the loading screen, the lock screen and the results when you leave](circle.jpg)
+
+The circle is there from the first screen to the last, in your skin and with your background.
+
+- **Loading:** the circle waits with a ring that fills, then becomes the clock on the desktop, and the panel drops in.
+- **Lock screen:** every letter of your password is a hit circle in the next combo colour, and the combo counts up. The right password bursts them, a wrong one breaks the combo. KDE still checks the password, and *KDE's lock screen* in the corner goes back to KDE's own look for that time. If Plectrum's could not load, KDE shows its own.
+- **Results when you leave:** log out, restart or shut down, from Plectrum or from KDE's menus, and you see your day first: the time you were here, songs, best combo, commands that worked, the apps you used most and a grade. Press the button to go or *Stay* to come back.
+- **Login screen:** only with `--login-screen`, because it belongs to the whole computer and not to you alone. It needs SDDM. Before it is chosen, the installer tries it as SDDM would, and if SDDM cannot show it, your old one stays. Plasma's newer *Plasma Login Manager* takes no themes, so there it stays KDE's.
+
+*Popups* in the settings turns the results and the lock screen off.
 
 ## More than one screen
 
@@ -272,9 +334,9 @@ zsh-syntax-highlighting and zsh-autosuggestions get the skin's colours too, if t
 
 ## Change things
 
-- **Desktop:** *settings* in the menu is one long page with nine sections: *Skin*, *Mix*, *Visualiser*, *Pointer*, *Mods*, *Music*, *Sound*, *Taskbar* and *Desktop* (see [Skins](#skins), [The taskbar](#the-taskbar), [More than one screen](#more-than-one-screen) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
+- **Desktop:** *settings* in the menu is one long page with eleven sections: *Skin*, *Mix*, *Visualiser*, *Pointer*, *Mods*, *Music*, *Sound*, *Taskbar*, *Windows*, *Popups* and *Desktop* (see [Skins](#skins), [The taskbar](#the-taskbar), [Windows](#windows), [Popups](#popups), [More than one screen](#more-than-one-screen) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
 - **Music folders:** under *Music* in the settings, type a folder, like `/mnt/music`, and press *Add*, or pick one with *Choose…*. Its songs, and those in the folders inside it, join the music list without a restart (30,000 songs at most, all folders together). The bin takes a folder off the list and leaves the files alone.
-- **Updates:** Plectrum looks at login whether GitHub's `main` has something newer. If so, the settings open with a list of what changed and an *Update* button, which runs the installer in a terminal window, because a new package can need your password. *Desktop*, *Updates* in the settings shows the version you have, looks again when you ask, and turns the look at login off.
+- **Updates:** Plectrum looks at login whether GitHub's `main` has something newer. If so, the settings open with a list of what changed and an *Update* button, which runs the installer in a terminal window, because a new package can need your password. An update that is cut short, by a closed window or a logout, finishes at the next login. *Desktop*, *Updates* in the settings shows the version you have, looks again when you ask, and turns the look at login off.
 - **osu!lazer:** `plectrum osu` installs it or brings it up to date (see [Install](#install)).
 - **Sounds:** `plectrum mute`, `plectrum unmute`, `plectrum volume 40` (if your shell cannot find `plectrum`, it is in `~/.local/bin`)
 - **The rest** goes in `~/.config/plectrum/band.conf`. Run `systemctl --user restart plectrum-band` afterwards.
@@ -321,6 +383,21 @@ task_beat = yes         # the window in front moves with the music
 task_numbers = no       # show the numbers for Meta+1 to Meta+9
 task_group = yes        # an app's windows under one icon
 task_desktop = yes      # only the windows of the virtual desktop you are on
+fly = yes               # windows fly into their hit circle
+grow = yes              # menus and popups grow from what you clicked
+glide = yes             # virtual desktops slide past
+wave = yes              # a new skin comes as a wave
+snap_zone = yes         # the zone at the screen's edges, from your next login
+switcher = yes          # Alt+Tab as a song select
+overview = yes          # Meta+W: every window as a beatmap card
+app_style = no          # KDE's apps with osu!lazer's buttons (Plasma 6.7 or newer)
+toasts = yes            # notifications like osu!'s
+osd = yes               # rings for the volume, brightness and other keys
+break_time = no         # yes reminds you to take a break
+break_after = 60        # minutes at the computer: 30, 45, 60, 90 or 120
+break_length = 5        # minutes: 1, 3, 5 or 10
+results = yes           # your day when you leave
+lock = yes              # the lock screen with the circle, from your next login
 watch_downloads = yes   # offer skins that land in Downloads or come from osu!lazer
 update_check = yes      # look at login for a newer Plectrum
 ```
@@ -334,10 +411,13 @@ The settings in the menu write these for you. Which part comes from which skin, 
 - Windows wobble with KDE's own *Wobbly Windows* effect, set a little springier than KDE's default. Turn it off in System Settings, under *Desktop Effects*. *Undo* puts back what you had.
 - Days and months are in English, like the rest of Plectrum. The time format and the first day of the week come from your system.
 - The built-in track plays once, the first time you log in.
-- The login screen stays as it is, because changing it needs root. The lock screen gets the artwork.
+- KDE checks your password on the lock screen, and SDDM on the login screen. Plectrum only draws them and never keeps what you type.
+- A login screen runs before anybody is logged in and cannot read your home folder. So with `--login-screen`, Plectrum keeps a copy of your skin's colours, its circle and its background in `/var/lib/plectrum/login`, where every user of this computer could look at it. The theme itself belongs to root, and only that one folder is yours to write to. `plectrum uninstall` removes both and brings back the theme you had. You can also pick another one in System Settings, under *Login Screen (SDDM)*, and updates then leave it alone.
+- On Bazzite, Kinoite and Aurora the folder for login screens cannot be written, so `--login-screen` tells you and leaves yours alone.
+- KDE's apps get osu!lazer's buttons through Union, KDE's new style engine. It is young: in some apps a box that is only partly ticked looks empty. On Plasma 6.7, desktops in a language written from right to left keep KDE's Breeze buttons.
 - So that a screen you plug in later gets the stage too, Plasma is told the global theme is *Plectrum*. Only the name is set, nothing of the theme is applied, and *Undo* puts the old name back.
 - It stops drawing behind a maximised window (and carries on while *Show desktop* has the window out of the way) and lets the sound card sleep when nothing plays.
-- While the volume meters are on screen, KDE's own volume popup is switched off, so the number does not show twice. It comes back a moment after you stop scrolling. The volume keys keep KDE's popup.
+- While the volume meters are on screen, KDE's own volume popup is switched off, so the number does not show twice. It comes back a moment after you stop scrolling. With *Volume, brightness and keys* on, KDE's stays off for as long as Plectrum's desktop is there to show the ring.
 - The *music* meter changes the volume of the player that is playing, if it lets other apps do that (Plectrum's own player, Spotify and most others do). Otherwise it shows a dash.
 - The player card's numbers are kept in `~/.local/state/plectrum/stats.json`, on this computer only. Delete the file to start again at level 1. The time counts only while the screen is unlocked.
 - The leaderboard learns which app is in front from KWin: only the app's name (its `.desktop` file), never a window title. The seconds per app and day are kept in `~/.local/state/plectrum/apps.json`, on this computer only, for 60 days. Delete the file to start again. Nothing counts while the screen is locked.
@@ -358,7 +438,7 @@ Save any mixes you want to keep with *Save as .osk* before removing Plectrum. Un
 plectrum uninstall
 ```
 
-Log out and back in to finish. Plectrum restores its saved desktop and panel layout, KDE settings and previous shell where applicable. It removes its lines from `kitty.conf` and `.zshrc`. Installed packages and osu!lazer stay. On NixOS, remove any Plectrum options you added to your system configuration and rebuild.
+Log out and back in to finish. Plectrum restores its saved desktop and panel layout, KDE settings and previous shell where applicable. It removes its lines from `kitty.conf` and `.zshrc`. Installed packages and osu!lazer stay. If you installed with `--login-screen`, it asks for `sudo` to put your former login screen back. On NixOS, remove any Plectrum options you added to your system configuration and rebuild.
 
 ## Licence
 

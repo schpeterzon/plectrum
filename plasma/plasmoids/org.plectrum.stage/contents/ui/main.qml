@@ -72,9 +72,12 @@ ContainmentItem {
         anchors.fill: parent
         sourceComponent: root.role === "main" ? stage : side
     }
+    readonly property Item washer: wash
+    Wash { id: wash; anchors.fill: parent; of: screen.item }        // a new skin, on its way over the desktop
     Component {
         id: stage
         Stage {
+            wash: root.washer
             usable: root.usable
             asleep: root.hidden
             ownWallpaper: Plasmoid.configuration.ownWallpaper
@@ -85,12 +88,14 @@ ContainmentItem {
             screenIndex: root.screenNo
             origin: root.spread.origin
             desktop: root.spread.size
+            desk: root.desk; desks: root.desks
             many: root.spread.many
         }
     }
     Component {
         id: side
         Side {
+            wash: root.washer
             usable: root.usable
             asleep: root.hidden
             ownWallpaper: Plasmoid.configuration.ownWallpaper
@@ -102,6 +107,7 @@ ContainmentItem {
             screenIndex: root.screenNo
             origin: root.spread.origin
             desktop: root.spread.size
+            desk: root.desk; desks: root.desks
         }
     }
 
@@ -110,6 +116,14 @@ ContainmentItem {
     readonly property bool hidden: windows.covered && !(shown.item && shown.item.on) && !over.hovered
     HoverHandler { id: over }
     Loader { id: shown; source: "Shown.qml" }
+    // above the windows: volume and brightness, the virtual desktop you came to
+    Loader { active: root.screenNo === 0; source: "Over.qml"; onLoaded: { item.home = Qt.binding(() => root.Screen.name); item.hour12 = Qt.binding(() => Plasmoid.configuration.hour12); } }
+    // where you are among the virtual desktops, for the picture behind them
+    readonly property point desk: {
+        const i = desktops.desktopIds.indexOf(desktops.currentDesktop), across = Math.max(1, Math.ceil(desktops.numberOfDesktops / Math.max(1, desktops.desktopLayoutRows)));
+        return i < 0 ? Qt.point(0, 0) : Qt.point(i % across, Math.floor(i / across));
+    }
+    readonly property size desks: { const down = Math.max(1, desktops.desktopLayoutRows); return Qt.size(Math.max(1, Math.ceil(desktops.numberOfDesktops / down)), down); }
     TaskManager.VirtualDesktopInfo { id: desktops }
     TaskManager.ActivityInfo { id: activities }
     TaskManager.TasksModel {

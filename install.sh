@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Plectrum for KDE Plasma 6.3 or newer (CachyOS/Arch, Fedora, Debian 13, NixOS).
-#   ./install.sh [--skin FILE.osk] [--taps] [--terminal] [--keep-panel] [--reset-layout] [--no-osu] [--no-deps]
+#   ./install.sh [--skin FILE.osk] [--taps] [--login-screen] [--terminal] [--keep-panel] [--reset-layout] [--no-osu] [--no-deps]
 #     --skin FILE     start with this osu! skin (you can change it any time)
 #     --taps          hit sounds as you type and a combo counter (a small sandboxed system service)
+#     --login-screen  the login screen too, if yours is SDDM's
 #     --terminal      install kitty and zsh, make kitty KDE's terminal and zsh your shell (both follow the skin)
 #     --keep-panel    leave your panels alone
 #     --reset-layout  set up the panel and desktop again (an update normally leaves them as they are)
@@ -12,12 +13,13 @@ set -euo pipefail
 from=$PWD
 cd "$(dirname "$(readlink -f "$0")")"
 . ./lib.sh
-skin= taps= terminal= layout= deps=1 osu=1
+skin= taps= login= terminal= layout= deps=1 osu=1
 while [ $# -gt 0 ]; do
     case $1 in
         --skin) skin=$(cd "$from" && readlink -e "${2:-}") || die "There is no file ${2:-}"; shift ;;
-        --taps) taps=1 ;; --terminal) terminal=1 ;; --keep-panel|--reset-layout) layout="$layout $1" ;; --no-deps) deps= ;; --no-osu) osu= ;;
-        -h|--help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit ;;
+        --taps) taps=1 ;; --login-screen) login=1 ;; --terminal) terminal=1 ;;
+        --keep-panel|--reset-layout) layout="$layout $1" ;; --no-deps) deps= ;; --no-osu) osu= ;;
+        -h|--help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit ;;
         *) die "Unknown option: $1 (see --help)" ;;
     esac; shift
 done
@@ -73,7 +75,8 @@ else die "This needs pacman, dnf, apt or NixOS."; fi
 
 have plasmashell || die "KDE Plasma is not installed. Install it, log in to a Plasma session and run this again:
     $plasma"
-[ -n "$v" ] || v=$(plasmashell --version 2>/dev/null | awk '{print $NF}')
+[ -n "$v" ] || v=$(plasmashell --version 2>/dev/null | awk '{print $NF}' || true)
+[ -n "$v" ] || v=$(kwin_wayland --version 2>/dev/null | awk '{print $NF}' || true)      # over ssh plasmashell finds no screen and says nothing; KWin has the same number
 v=${v#*:}; v=${v%%[-+~]*}        # drop the epoch and the packaging suffix
 [ "$(printf '%s\n' 6.3 "${v:-0}" | sort -V | head -1)" = 6.3 ] || die "Plectrum needs Plasma 6.3 or newer; this is ${v:-unknown}. (Debian: version 13.)"
 
@@ -106,15 +109,18 @@ if [ -d "$DATA/hitcircle" ] || [ -f "$CONF/systemd/user/hitcircle-hitsounds.serv
     id -nG | grep -qw input && say "The old theme asked you to join the 'input' group. Plectrum does not need it: sudo gpasswd -d $USER input"
 fi
 
+# From here on the new files are in place, but the desktop is not set up yet. Should something stop this halfway (a closed
+# window, logging out), the next login does the rest. apply.sh takes this away when it is done
+later="$CONF/autostart/plectrum-setup.desktop"
+mkdir -p "$CONF/autostart"
+printf '[Desktop Entry]\nType=Application\nName=Plectrum setup\nExec=bash "%s" --at-login %s\nOnlyShowIn=KDE;\n' "$HOME_P/apply.sh" "$layout" >"$later"
+
 say "Copying files"
-mkdir -p "$HOME_P" "$CONF/plectrum" "$CONF/systemd/user" "$CONF/autostart" "$HOME/.local/bin" "$DATA"/{plasma/plasmoids,plasma/look-and-feel,plasma/desktoptheme,aurorae/themes,color-schemes,konsole,sounds,icons/hicolor/scalable/apps,fonts/plectrum,kwin/effects,kwin/scripts}
+mkdir -p "$HOME_P" "$CONF/plectrum" "$CONF/systemd/user" "$CONF/autostart" "$HOME/.local/bin" "$DATA"/{plasma/plasmoids,plasma/shells,plasma/look-and-feel,plasma/desktoptheme,aurorae/themes,color-schemes,konsole,sounds,icons/hicolor/scalable/apps,fonts/plectrum,kwin/effects,kwin/scripts}
 put() { rm -rf "$2/$(basename "$1")"; cp -r "$1" "$2/"; }
 for d in band music shell; do put $d "$HOME_P"; done
 rm -rf "$HOME_P/band/__pycache__"
 cp lib.sh apply.sh uninstall.sh osu.sh update.sh "$HOME_P/"; cp site/install.sh "$HOME_P/get.sh"
-# which Plectrum this is, so the settings can tell when there is a newer one: a download has its commit in the file `commit`, a clone asks git
-commit=$(cat commit); case $commit in *[!0-9a-f]*) commit=$(git rev-parse HEAD 2>/dev/null || true) ;; esac
-printf 'repo=%s\nref=%s\ncommit=%s\n' "${PLECTRUM_REPO:-schpeterzon/plectrum}" "${PLECTRUM_REF:-main}" "$commit" >"$HOME_P/version"
 install -m755 plectrum "$HOME/.local/bin/plectrum"
 
 for p in plasma/plasmoids/*; do
@@ -123,12 +129,21 @@ for p in plasma/plasmoids/*; do
 done
 put plasma/look-and-feel/org.plectrum.desktop "$DATA/plasma/look-and-feel"
 cp -r plasma/shared "$DATA/plasma/look-and-feel/org.plectrum.desktop/contents/splash/"
+put plasma/shells/org.plectrum.lock "$DATA/plasma/shells"
+cp -r plasma/shared "$DATA/plasma/shells/org.plectrum.lock/contents/lockscreen/"
 put theme/desktoptheme/plectrum "$DATA/plasma/desktoptheme"
 cp theme/icons/plectrum.svg "$DATA/icons/hicolor/scalable/apps/"
 mkdir -p "$DATA/icons/plectrum-panel"; rm -rf "$DATA/icons/plectrum-panel/status"; cp -r theme/icontheme/status "$DATA/icons/plectrum-panel/"     # apply.sh writes its index.theme
 mkdir -p "$HOME/.icons"; put theme/cursors/Plectrum "$HOME/.icons"     # KDE does not look for pointers in ~/.local/share/icons everywhere
 put theme/sounds/plectrum "$DATA/sounds"
-put kwin/effects/plectrum_strike "$DATA/kwin/effects"; put kwin/scripts/plectrum_events "$DATA/kwin/scripts"
+for e in kwin/effects/*; do put "$e" "$DATA/kwin/effects"; done
+put kwin/scripts/plectrum_events "$DATA/kwin/scripts"
+mkdir -p "$HOME_P/kwin"; put kwin/outline "$HOME_P/kwin"
+put union "$HOME_P"
+put sddm "$HOME_P"; cp -r plasma/shared "$HOME_P/sddm/plectrum/"; cp fonts/Quicksand-Variable.ttf "$HOME_P/sddm/plectrum/shared/fonts/"
+mkdir -p "$DATA/kwin/tabbox"; put kwin/tabbox/org.plectrum.windows "$DATA/kwin/tabbox"
+cp -r plasma/shared "$DATA/kwin/tabbox/org.plectrum.windows/contents/ui/"
+cp -r plasma/shared "$DATA/kwin/effects/plectrum_overview/contents/ui/"
 rm -f "$DATA"/fonts/plectrum/*; cp fonts/*.ttf plasma/shared/fonts/*.ttf "$DATA/fonts/plectrum/"; fc-cache "$DATA/fonts" >/dev/null 2>&1 || true
 if [ -x "$HOME_P/env/bin/python3" ]; then      # NixOS: there is no python3 of the system's to run it with
     sed "s#^ExecStart=/usr/bin/env python3 #ExecStart=$HOME_P/env/bin/python3 #" band/plectrum-band.service >"$CONF/systemd/user/plectrum-band.service"
@@ -138,6 +153,9 @@ mkdir -p "$DATA/mime/packages" "$DATA/applications"
 cp theme/plectrum-osk.xml "$DATA/mime/packages/"; sed "s#@HOME@#$HOME#" theme/plectrum-skin.desktop >"$DATA/applications/plectrum-skin.desktop"
 sed "s#@HOME_P@#$HOME_P#" theme/plectrum-update.desktop >"$DATA/applications/plectrum-update.desktop"      # the settings' Update button
 update-mime-database "$DATA/mime" >/dev/null 2>&1 || true; update-desktop-database "$DATA/applications" >/dev/null 2>&1 || true
+# every file is in place, so this is the new Plectrum: the settings compare it with GitHub. A download has its commit in the file `commit`, a clone asks git
+commit=$(cat commit); case $commit in *[!0-9a-f]*) commit=$(git rev-parse HEAD 2>/dev/null || true) ;; esac
+printf 'repo=%s\nref=%s\ncommit=%s\n' "${PLECTRUM_REPO:-schpeterzon/plectrum}" "${PLECTRUM_REF:-main}" "$commit" >"$HOME_P/version"
 [ -z "$skin" ] || (cd / && python3 "$HOME_P/band/skin.py" use "$skin" >/dev/null) || say "That skin did not work, so you get the standard one."
 
 # osu!lazer itself: installed if missing, updated if old (osu.sh never stops the install)
@@ -152,7 +170,7 @@ if [ -n "$terminal" ]; then
     elif [ "$(basename "$shell")" != zsh ]; then
         say "Making zsh your shell (needs sudo)"
         [ -f "$HOME_P/old-shell" ] || echo "$shell" >"$HOME_P/old-shell"
-        sudo usermod -s "$(command -v zsh)" "$(id -un)"
+        sudo usermod -s "$(command -v zsh)" "$(id -un)" || say "Your shell stays as it is."
     fi
 fi
 
@@ -164,11 +182,27 @@ if [ -n "$taps" ] && [ -n "$nixos" ]; then
     fi
 elif [ -n "$taps" ]; then
     say "Installing the typing service"
-    sudo install -Dm644 band/tapd.py /usr/local/lib/plectrum/tapd.py
-    sed "s/@UID@/$(id -u)/" band/plectrum-taps.service | sudo tee /etc/systemd/system/plectrum-taps.service >/dev/null
-    sudo systemctl daemon-reload
-    sudo systemctl enable plectrum-taps.service >/dev/null 2>&1
-    sudo systemctl restart plectrum-taps.service
+    # a wrong password must not cost you the rest of the update
+    { sudo install -Dm644 band/tapd.py /usr/local/lib/plectrum/tapd.py &&
+        sed "s/@UID@/$(id -u)/" band/plectrum-taps.service | sudo tee /etc/systemd/system/plectrum-taps.service >/dev/null &&
+        sudo systemctl daemon-reload && sudo systemctl enable plectrum-taps.service >/dev/null 2>&1 && sudo systemctl restart plectrum-taps.service
+    } || say "The typing service was left as it was. The rest of Plectrum works without it."
+fi
+
+manager=$(basename "$(readlink -e /etc/systemd/system/display-manager.service)" .service)
+if [ -n "$login" ] && [ -n "$nixos" ]; then
+    if [ -d /run/current-system/sw/share/sddm/themes/plectrum ]; then say "The login screen from your configuration.nix is in place."
+    else say "On NixOS the login screen comes from configuration.nix. Add this, then run sudo nixos-rebuild switch:
+    imports = [ \"\${builtins.fetchTarball \"https://github.com/schpeterzon/plectrum/archive/main.tar.gz\"}/nix/login.nix\" ];
+    services.plectrum-login = { enable = true; user = \"$(id -un)\"; };"
+    fi
+elif [ -n "$login" ] && { [ "$manager" != sddm ] || ! have sddm-greeter-qt6; }; then
+    say "Your login screen is not SDDM's${manager:+ (it is $manager)}, so it stays as it is. Only SDDM takes themes."
+elif [ -n "$login" ] && diff -rq -x theme.conf.user "$HOME_P/sddm/plectrum" /usr/share/sddm/themes/plectrum >/dev/null 2>&1 &&
+    [ -w /var/lib/plectrum/login ] && grep -qs '^Current=plectrum$' /etc/sddm.conf.d/kde_settings.conf; then :      # nothing new: no password needed
+elif [ -n "$login" ]; then
+    say "Setting up the login screen (needs sudo)"
+    sudo bash "$HOME_P/sddm/login.sh" on "$(id -un)" || say "The rest of Plectrum works without it."
 fi
 
 if in_plasma; then
@@ -176,7 +210,6 @@ if in_plasma; then
     bash "$HOME_P/apply.sh" $layout
     say "Done. Log out and back in once so every app picks up the font and pointer."
 else
-    printf '[Desktop Entry]\nType=Application\nName=Plectrum setup\nExec=bash "%s" %s\nOnlyShowIn=KDE;\n' "$HOME_P/apply.sh" "$layout" >"$CONF/autostart/plectrum-setup.desktop"
     say "Done. Log in to a Plasma session and Plectrum sets itself up."
 fi
 say "Undo everything: ~/.local/bin/plectrum uninstall"

@@ -8,11 +8,13 @@ Item {
     property string hint: ""
     property bool on
     signal flip(bool value)
-    width: parent ? parent.width : 400; height: (hint ? 64 : 42) * ui.u
+    width: parent ? parent.width : 400; height: hint ? Math.max(64 * ui.u, words.height + 14 * ui.u) : 42 * ui.u
+    opacity: enabled ? 1 : 0.5
     Accessible.name: text
     Accessible.role: Accessible.CheckBox
     Accessible.checked: on
     Column {
+        id: words
         anchors { left: parent.left; right: knob.left; rightMargin: 16 * sw.ui.u; verticalCenter: parent.verticalCenter }
         Text { width: parent.width; text: sw.text; elide: Text.ElideRight; font { family: sw.ui.look.font; weight: 600; pixelSize: 22 * sw.ui.u } color: "white"; opacity: area.containsMouse ? 1 : 0.88 }
         Text { width: parent.width; visible: sw.hint !== ""; text: sw.hint; wrapMode: Text.Wrap; font { family: sw.ui.look.font; weight: 600; pixelSize: 16 * sw.ui.u } color: sw.ui.look.c.dim }

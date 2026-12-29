@@ -19,5 +19,6 @@ Item {
         text: g.grade.replace("H", "")
         font { family: g.look ? g.look.round : ""; weight: 700; pixelSize: g.size * 0.9; italic: true }
         color: g.tone; style: Text.Outline; styleColor: Qt.darker(g.tone, 2.4)
+        renderType: g.size > 160 ? Text.CurveRendering : Text.QtRendering       // this large the usual way shows corners
     }
 }

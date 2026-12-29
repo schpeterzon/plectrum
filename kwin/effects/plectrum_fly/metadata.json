@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "Appearance",
+        "Description": "Minimised windows fly into their circle in the taskbar, and come flying back out of it",
+        "EnabledByDefault": false,
+        "Id": "plectrum_fly",
+        "License": "GPL-2.0-or-later",
+        "Name": "Plectrum Fly"
+    },
+    "X-KDE-Ordering": 60,
+    "X-KWin-Exclusive-Category": "minimize",
+    "X-Plasma-API": "javascript"
+}

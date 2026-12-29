@@ -69,6 +69,8 @@ PlasmaCore.ToolTipArea {
     Behavior on press { SpringAnimation { spring: 6; damping: 0.3; epsilon: 0.003 } }
     property real burst: 1                      // 0 to 1: the ring that flies off when it is hit
     property real hop: 0                        // the window came down into it
+    property real gulp: 0                       // it caught a flying window (1), or let one go (-1)
+    property real hit300: 1                     // 0 to 1: the 300 that rises out of it
     property real shake: 0
     property real grab: 0
     readonly property real offset: dragged ? list.pointer - grab - (upright ? y : x) : 0
@@ -87,8 +89,34 @@ PlasmaCore.ToolTipArea {
         NumberAnimation { target: tile; property: "hop"; to: 1; duration: 110; easing.type: Easing.OutQuad }
         NumberAnimation { target: tile; property: "hop"; to: 0; duration: 520; easing.type: Easing.OutElastic; easing.amplitude: 1.2; easing.period: 0.45 }
     }
-    onMinimisedChanged: if (!list.fresh && !arriving) (minimised ? catching : landing).restart()
-    SequentialAnimation { id: catching; PauseAnimation { duration: 170 } ScriptAction { script: landing.restart() } }
+    onMinimisedChanged: {
+        if (list.fresh || arriving) return;
+        catching.stop(); gulping.stop(); gulp = 0;
+        if (!bar.flies) (minimised ? catching : landing).restart();
+        else if (minimised) catching.restart();
+        else letGo.restart();
+    }
+    SequentialAnimation {
+        id: catching
+        PauseAnimation { duration: tile.bar.flies ? 380 : 170 }     // when KWin's effect (plectrum_fly) brings the window here
+        ScriptAction { script: if (!tile.bar.flies) landing.restart(); else { tile.hit(); gulping.restart(); } }
+    }
+    SequentialAnimation {
+        id: gulping
+        ParallelAnimation {
+            NumberAnimation { target: tile; property: "hit300"; from: 0; to: 1; duration: 620 }
+            SequentialAnimation {
+                NumberAnimation { target: tile; property: "gulp"; to: 1; duration: 70; easing.type: Easing.OutQuad }
+                NumberAnimation { target: tile; property: "gulp"; to: 0; duration: 500; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
+            }
+        }
+        onStopped: { tile.gulp = 0; tile.hit300 = 1; }
+    }
+    SequentialAnimation {
+        id: letGo
+        NumberAnimation { target: tile; property: "gulp"; to: -1; duration: 60; easing.type: Easing.OutQuad }
+        NumberAnimation { target: tile; property: "gulp"; to: 0; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.6 }
+    }
     onFocusedChanged: front_()
     onAmountChanged: { if (!list.fresh && amount > 1) counted.restart(); if (amount > 0 && bar.unmark(app)) hit(); }
     onWindowChanged: { list.recount(); bar.moved(); }
@@ -223,7 +251,7 @@ PlasmaCore.ToolTipArea {
             readonly property real fall: tile.bar.thick * 0.12 * tile.hop * (tile.bar.side === Qt.BottomEdge || tile.bar.side === Qt.RightEdge ? -1 : 1)
             x: (tile.upright ? parent.width - width : tile.bar.cell - width) / 2 + (tile.upright ? fall : tile.shake * tile.bar.thick * 0.08)
             y: (tile.upright ? tile.bar.cell - height : parent.height - height) / 2 + (tile.upright ? tile.shake * tile.bar.thick * 0.08 : fall)
-            scale: tile.shown * tile.press * (1 + 0.13 * tile.near + tile.bar.pulse * (0.035 * tile.lit + 0.05 * tile.front))
+            scale: tile.shown * tile.press * (1 + 0.24 * tile.gulp) * (1 + 0.13 * tile.near + tile.bar.pulse * (0.035 * tile.lit + 0.05 * tile.front))
 
             Disc {              // circles: lit when it runs, only its outline when it doesn't
                 id: disc
@@ -289,6 +317,19 @@ PlasmaCore.ToolTipArea {
             }
         }
 
+        // a window that flew into it: 300
+        Text {
+            visible: tile.hit300 < 1
+            anchors.horizontalCenter: spot.horizontalCenter
+            readonly property int up: tile.bar.side === Qt.TopEdge ? 1 : -1
+            y: spot.y + (spot.height - height) / 2 + up * tile.bar.thick * 0.16 * tile.hit300
+            text: "300"
+            font { family: tile.bar.theme.round; weight: 600; pixelSize: Math.max(11, tile.bar.thick * 0.42) }
+            color: "#7ddcff"
+            style: Text.Outline; styleColor: Qt.alpha("black", 0.8)
+            opacity: Math.min(1, tile.hit300 * 8) * Math.min(1, (1 - tile.hit300) * 2.2)
+            scale: 1 + 0.35 * Math.pow(1 - tile.hit300, 3)
+        }
         // several windows, counted like a combo
         Text {
             id: combo

@@ -20,6 +20,7 @@ PlasmoidItem {
     readonly property bool centred: cfg.task_align === "centre"
     readonly property bool bouncy: cfg.task_beat !== false
     readonly property bool numbers: cfg.task_numbers === true
+    readonly property bool flies: cfg.fly !== false         // KWin's effect plectrum_fly brings minimised windows here
     readonly property string preview: cfg.task_preview || "pictures"
     readonly property bool upright: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property real thick: upright ? width : height
@@ -71,6 +72,7 @@ PlasmoidItem {
         }
         onMessage: m => {
             if (m.t === "badges") root.badges = m.list;
+            else if (m.t === "hello") send({ c: "bar", "do": "here" });
             else if (m.t === "offers") { const all = Object.assign({}, root.offers), files = Object.assign({}, root.recent); all[m.app] = m.list; files[m.app] = m.files || []; root.offers = all; root.recent = files; }
             else if (m.t === "tasknumber" && !Plasmoid.configuration.onlyScreen) root.activateTaskAtIndex(m.at);
             else if (m.t === "pin" && !Plasmoid.configuration.onlyScreen) m.on ? windows.requestAddLauncher(m.url) : windows.requestRemoveLauncher(m.url);

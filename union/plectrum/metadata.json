@@ -1,0 +1,8 @@
+{
+    "input-type": "css",
+    "name": "Plectrum",
+    "description": "KDE apps in osu!lazer's shapes, in the colours of your skin",
+    "version": "1.0",
+    "license": "MIT",
+    "url": "https://github.com/schpeterzon/plectrum"
+}

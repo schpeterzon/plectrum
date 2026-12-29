@@ -20,10 +20,12 @@ Item {
     property var samples: []
     property var folders: []                // where the songs come from, and how many there are
     property var update: ({ state: "", busy: false, have: "", count: 0, news: [] })       // is there a newer Plectrum?
+    property bool ownBar: true              // is a taskbar of Plectrum's running? (until the answer comes: yes, so that nothing flashes by)
+    property bool taking: false             // it is being put in the place of KDE's
     property var screens: ({})              // screen number -> what it shows and how (the screens tell the daemon)
     property var screenNos: []              // the other screens, in order: changes only when one comes or goes
     readonly property var sections: [["skin", "palette", "Skin"], ["mix", "layers", "Mix"], ["visual", "music", "Visualiser"], ["pointer", "pointer", "Pointer"],
-        ["mods", "mods", "Mods"], ["music", "songs", "Music"], ["sound", "sound", "Sound"], ["taskbar", "taskbar", "Taskbar"], ["desktop", "desktop", "Desktop"]]
+        ["mods", "mods", "Mods"], ["music", "songs", "Music"], ["sound", "sound", "Sound"], ["taskbar", "taskbar", "Taskbar"], ["windows", "window", "Windows"], ["popups", "bell", "Popups"], ["desktop", "desktop", "Desktop"]]
     readonly property var roles: [["main", "Main menu"], ["songs", "Song select"], ["board", "Leaderboard"], ["visualiser", "Visualiser"], ["results", "Results"],
         ["clock", "Big clock"], ["playing", "Now playing"], ["calm", "Calm"]]
     readonly property real side: 84 * u     // the strip of icons
@@ -43,7 +45,7 @@ Item {
             + (f.own ? "" : f.src === "Music" ? "  ·  your Music folder" : "  ·  from " + f.src);
     }
     // the section at the top of the page lights its icon; an icon glides the page to its section
-    readonly property var parts: [secSkin, secMix, secVisual, secPointer, secMods, secMusic, secSound, secTaskbar, secDesktop]
+    readonly property var parts: [secSkin, secMix, secVisual, secPointer, secMods, secMusic, secSound, secTaskbar, secWindows, secPopups, secDesktop]
     function follow() {
         let at = 0;
         for (let i = 0; i < parts.length; ++i)
@@ -71,6 +73,7 @@ Item {
             else if (m.t === "samples") panel.samples = m.list || [];
             else if (m.t === "folders") panel.folders = m.list || [];
             else if (m.t === "update") panel.update = m;
+            else if (m.t === "bar") { panel.ownBar = m.on; panel.taking = false; if (m.error) note.say(m.error, true); }
             else if (m.t === "updating") note.say(m.ok ? "The update runs in a terminal window" : "No terminal opened. Run this in one:  plectrum update", !m.ok);
             else if (m.t === "exported") note.say(m.error ? m.error : "Saved " + m.file + " in your Downloads", !!m.error);
             else if (m.t === "screens") {
@@ -82,7 +85,7 @@ Item {
             }
         }
     }
-    onShownChanged: if (shown) { link.send({ c: "samples" }); link.send({ c: "screens" }); link.send({ c: "folders" }); link.send({ c: "update" }); }
+    onShownChanged: if (shown) { link.send({ c: "samples" }); link.send({ c: "screens" }); link.send({ c: "folders" }); link.send({ c: "update" }); link.send({ c: "bar", "do": "ask" }); }
     onTabChanged: if (shown && tab === "music") link.send({ c: "folders", rescan: true });     // a drive may have come or gone
 
     width: side + 640 * u
@@ -153,6 +156,8 @@ Item {
             Section { id: secMusic; ui: panel; name: "Music"; icon: "songs"; width: body.width; Loader { width: parent.width; sourceComponent: musicTab } }
             Section { id: secSound; ui: panel; name: "Sound"; icon: "sound"; width: body.width; Loader { width: parent.width; sourceComponent: soundTab } }
             Section { id: secTaskbar; ui: panel; name: "Taskbar"; icon: "taskbar"; width: body.width; Loader { width: parent.width; sourceComponent: taskbarTab } }
+            Section { id: secWindows; ui: panel; name: "Windows"; icon: "window"; width: body.width; Loader { width: parent.width; sourceComponent: windowsTab } }
+            Section { id: secPopups; ui: panel; name: "Popups"; icon: "bell"; width: body.width; Loader { width: parent.width; sourceComponent: popupsTab } }
             Section { id: secDesktop; ui: panel; name: "Desktop"; icon: "desktop"; width: body.width; Loader { width: parent.width; sourceComponent: desktopTab } }
         }
         Rectangle {         // the scroll bar
@@ -683,6 +688,20 @@ Item {
             readonly property string style: panel.cfg.task_style || "circles"
             readonly property string titles: panel.cfg.task_titles || "auto"
             spacing: 8 * panel.u
+            Rectangle {     // KDE's is still there, and nothing on this page does anything to it
+                visible: !panel.ownBar
+                width: parent.width; height: Math.max(why.height, use.height) + 32 * panel.u; radius: 12 * panel.u
+                color: panel.look.c.b4
+                border { width: 2 * panel.u; color: panel.look.c.accent }
+                Column {
+                    id: why
+                    anchors { left: parent.left; leftMargin: 24 * panel.u; right: use.left; rightMargin: 16 * panel.u; verticalCenter: parent.verticalCenter }
+                    spacing: 3 * panel.u
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: "Your panel has another taskbar"; font { family: panel.look.font; weight: 700; pixelSize: 22 * panel.u } color: "white" }
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: "This page is about Plectrum's. It can take the place of KDE's and keep your pins. The desktop is gone for a few seconds."; font { family: panel.look.font; weight: 600; pixelSize: 17 * panel.u } color: panel.look.c.dim }
+                }
+                Pill { id: use; ui: panel; strong: true; enabled: !panel.taking; text: panel.taking ? "One moment…" : "Use Plectrum's"; anchors { right: parent.right; rightMargin: 18 * panel.u; verticalCenter: parent.verticalCenter } onClicked: { panel.taking = true; panel.link.send({ c: "bar", "do": "take" }); } }
+            }
             Title { ui: panel; icon: "palette"; text: "Style"; hint: "Every change shows on your taskbar at once. For another panel: right-click it, Add Widgets, Plectrum Taskbar." }
             BarStyles {
                 width: parent.width
@@ -705,6 +724,49 @@ Item {
             Toggle { ui: panel; text: "Only this virtual desktop"; on: panel.cfg.task_desktop !== false; onFlip: v => panel.set("task_desktop", v) }
             Toggle { ui: panel; text: "The wheel goes through the windows"; on: panel.cfg.task_wheel !== false; onFlip: v => panel.set("task_wheel", v) }
             Toggle { ui: panel; text: "Peek at a window"; hint: "Point at a picture and the other windows turn to glass"; on: panel.cfg.task_peek !== false; onFlip: v => panel.set("task_peek", v) }
+        }
+    }
+
+    // ------------------------------------------------------------------ windows
+    Component {
+        id: windowsTab
+        Column {
+            spacing: 8 * panel.u
+            Title { ui: panel; icon: "bolt"; text: "Motion"; hint: "Switch one off and that part moves the way KDE does it." }
+            Toggle { ui: panel; text: "Fly into the hit circle"; hint: "A window you minimise drops into its circle on the taskbar, and comes out of it again"; on: panel.cfg.fly !== false; onFlip: v => panel.set("fly", v) }
+            Toggle { ui: panel; text: "Popups grow from what you clicked"; hint: "Menus, the panel's popups and tooltips"; on: panel.cfg.grow !== false; onFlip: v => panel.set("grow", v) }
+            Toggle { ui: panel; text: "Virtual desktops glide"; hint: "The windows slide past one after another, and a pill shows which desktop you are on"; on: panel.cfg.glide !== false; onFlip: v => panel.set("glide", v) }
+            Toggle { ui: panel; text: "A new skin comes as a wave"; hint: "It runs over the desktop from the point where you picked it"; on: panel.cfg.wave !== false; onFlip: v => panel.set("wave", v) }
+            Toggle { ui: panel; text: "Snap zones"; hint: "Drag a window to an edge and a zone shows where it will land. This one changes at your next login."; on: panel.cfg.snap_zone !== false; onFlip: v => panel.set("snap_zone", v) }
+            Title { ui: panel; icon: "layers"; text: "Finding a window" }
+            Toggle { ui: panel; text: "Alt+Tab as a song select"; hint: "Off gives you KDE's own switcher"; on: panel.cfg.switcher !== false; onFlip: v => panel.set("switcher", v) }
+            Toggle { ui: panel; text: "The overview as beatmap cards"; hint: "Meta+W shows every window. Off gives you KDE's own overview"; on: panel.cfg.overview !== false; onFlip: v => panel.set("overview", v) }
+            Title { ui: panel; icon: "palette"; text: "KDE's apps" }
+            Toggle {
+                ui: panel; text: "Buttons and switches like osu!lazer's"
+                hint: panel.cfg.union ? "In Dolphin, System Settings and KDE's other apps, in your skin's colours. Union, KDE's new style engine, draws them, and it is still young: an app may have a rough spot."
+                    : "This needs Union, KDE's new style engine. It comes with Plasma 6.7 and later, and some systems have it as a package called union."
+                enabled: !!panel.cfg.union || panel.cfg.app_style === true
+                on: panel.cfg.app_style === true; onFlip: v => panel.set("app_style", v)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ popups, breaks, and what comes up when you leave
+    Component {
+        id: popupsTab
+        Column {
+            spacing: 8 * panel.u
+            Toggle { ui: panel; text: "Notifications like osu!'s"; hint: "They slide in at the side, and a file being copied fills a ring. KDE keeps its list of them as before."; on: panel.cfg.toasts !== false; onFlip: v => panel.set("toasts", v) }
+            Toggle { ui: panel; text: "Volume, brightness and keys"; hint: "A ring over every window, in place of KDE's bar. On a Plasma before 6.8 this changes at your next login."; on: panel.cfg.osd !== false; onFlip: v => panel.set("osd", v) }
+            Title { ui: panel; icon: "mug"; text: "Break time"; hint: "osu! gives you a break in a long song. This does it for a long stretch of work: a countdown over the screen, and you can skip it." }
+            Toggle { ui: panel; text: "Remind me to take breaks"; on: panel.cfg.break_time === true; onFlip: v => panel.set("break_time", v) }
+            Chips { ui: panel; visible: panel.cfg.break_time === true; text: "After"; value: panel.cfg.break_after || "60"; options: [["30", "30 min"], ["45", "45 min"], ["60", "1 hour"], ["90", "1½ hours"], ["120", "2 hours"]]; onPick: v => panel.set("break_after", v) }
+            Chips { ui: panel; visible: panel.cfg.break_time === true; text: "For"; value: panel.cfg.break_length || "5"; options: [["1", "1 min"], ["3", "3 min"], ["5", "5 min"], ["10", "10 min"]]; onPick: v => panel.set("break_length", v) }
+            Pill { ui: panel; icon: "play"; text: "Show me one"; tone: 1; onClicked: panel.link.send({ c: "break", do: "try" }) }
+            Title { ui: panel; icon: "logout"; text: "Leaving" }
+            Toggle { ui: panel; text: "Results when you leave"; hint: "Your day as a results screen when you log out, restart or shut down. Off gives you KDE's own question."; on: panel.cfg.results !== false; onFlip: v => panel.set("results", v) }
+            Toggle { ui: panel; text: "Lock screen with the circle"; hint: "KDE still asks for your password and checks it. Switching this on counts from your next login."; on: panel.cfg.lock !== false; onFlip: v => panel.set("lock", v) }
         }
     }
 

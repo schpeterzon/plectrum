@@ -29,6 +29,8 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
+import shapes  # noqa: E402
+
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if os.path.isdir(os.path.join(HOME, "env", "bin")):      # NixOS: mpv, pactl and the rest come from what install.sh built with Nix
     os.environ["PATH"] = os.path.join(HOME, "env", "bin") + os.pathsep + os.environ.get("PATH", "")
@@ -51,6 +53,7 @@ XML = f"""<node><interface name="{BUS}">
 <method name="Send"><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
 <method name="Focus"><arg type="s" direction="in"/></method>
 <method name="Pointer"><arg type="s" direction="in"/></method>
+<method name="Windows"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
 </interface></node>"""
 DEFAULTS = {
     "volume": "55",             # desktop sounds, 0-100
@@ -97,15 +100,33 @@ DEFAULTS = {
     "task_numbers": "no",       # show the numbers for Meta+1 to Meta+9
     "task_group": "yes",        # an app's windows under one icon
     "task_desktop": "yes",      # only the windows of the virtual desktop you are on
+    "fly": "yes",               # a minimised window flies into its circle in the taskbar, and back out of it
+    "glide": "yes",             # going to another virtual desktop: windows glide past one after another
+    "grow": "yes",              # popups and menus grow out of what you clicked
+    "snap_zone": "yes",         # dragging a window to an edge shows where it will land (from the next login on)
+    "wave": "yes",              # a new skin spreads over the desktop in a ring
+    "switcher": "yes",          # Alt+Tab is a song select with your windows
+    "overview": "yes",          # Meta+W: every window as a beatmap card
+    "osd": "yes",               # volume, brightness and keys: Plectrum's own popups instead of KDE's
+    "toasts": "yes",            # notifications fly in from the right (the history and Do Not Disturb stay KDE's)
+    "results": "yes",           # logging out shows the results of the day first
+    "break_time": "no",         # after an hour without a pause: break time, as in a long map
+    "break_after": "60",        # minutes at the computer until then
+    "break_length": "5",        # and how many minutes it lasts
+    "lock": "yes",              # the lock screen: every key you type is a hit circle
+    "app_style": "no",          # KDE's apps in osu!lazer's shapes (needs KDE's Union style, Plasma 6.7 or newer)
 }
 MODS = ("HD", "FL", "NC", "DC", "RX", "HR", "EZ", "DT", "AP")
 CHOICES = {"cursor_spin": ("skin", "spin", "still"), "trail": ("skin", "smoke", "comet", "combo", "off"), "clicks": ("ring", "hit", "light", "off"),
            "autopilot": ("login", "daily", "daynight"), "panel": ("slim", "floating", "toolbar"),
+           "break_after": ("30", "45", "60", "90", "120"), "break_length": ("1", "3", "5", "10"),
            "vis_colours": ("combo", "accent", "picture"), "vis_strength": ("calm", "normal", "wild"),
            "task_style": ("circles", "slider", "plates", "icons"), "task_size": ("small", "normal", "large"), "task_titles": ("auto", "off", "active", "all"),
            "task_colours": ("combo", "accent", "app"), "task_align": ("start", "centre"), "task_preview": ("pictures", "names", "off"), "task_middle": ("new", "close", "off")}
 SWITCHES = ("skin_cursor", "window_sounds", "volume_scale", "welcome", "cursor_middle", "watch_downloads", "favourites_only", "vis_circle", "update_check",
-            "task_wheel", "task_peek", "task_beat", "task_numbers", "task_group", "task_desktop")
+            "task_wheel", "task_peek", "task_beat", "task_numbers", "task_group", "task_desktop",
+            "fly", "glide", "grow", "snap_zone", "wave", "switcher", "overview", "osd", "toasts", "results", "break_time", "lock", "app_style")
+KDE_SIDE = ("fly", "glide", "grow", "snap_zone", "switcher", "overview", "osd", "lock", "app_style")       # the switches apply.sh --prefs has to do something for
 # what the settings may change on another screen (that screen's own plasmoid settings), and the values each may take
 SCREEN_KEYS = {
     "role": lambda v: v in ("main", "songs", "board", "visualiser", "results", "clock", "playing", "calm"),
@@ -186,6 +207,9 @@ class Band:
         self.streak = 0
         self.look, self.samples = None, {}
         self.skin_lock = threading.Lock()
+        from worn import Worn
+        self.worn = Worn()              # for the loading and the lock screen
+        self.clocks = {"h12": False, "own": False}      # how the desktop shows the time, and whether it leaves the wallpaper to KDE
         self.load_look()
         self.locked = False
         self.np = None
@@ -223,16 +247,23 @@ class Band:
         self.watching = False           # pactl tells us when an app starts or stops playing
         self.ears = Ears(self.on_frame, self.on_key, lambda: self.mixer.busy,
                          lambda: not self.watching or "Corked: no" in pactl("list", "sink-inputs"))
+        self.bar = False               # is a taskbar of ours running?
         self.wire = Wire(self.on_message, self.on_clients)
         from board import Board
         self.board = Board(os.path.join(STATE, "apps.json"), lambda: self.wire.cast(self.board.message()))
         from update import Updates
         self.updates = Updates(HOME, lambda: self.cfg.getboolean("update_check"), self.wire.cast)
+        from rest import Rest
+        self.rest = Rest(self.wire.cast, lambda: (self.cfg.getboolean("break_time"), *(int(self.cfg[k] if self.cfg[k] in CHOICES[k] else DEFAULTS[k]) for k in ("break_after", "break_length"))))
+        from osd import Popups
+        self.popups = Popups(STATE, self.wire.cast, lambda: self.cfg.getboolean("osd"), lambda: self.cfg.getboolean("glide"))
         self.pointer = ""               # the screen the pointer is on, as KWin names it
         self.panel_lock = threading.Lock()
 
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         bus.register_object("/org/plectrum/Band", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], self.on_call)
+        from leave import Prompt
+        self.prompt = Prompt(bus, self.wire.cast, lambda: self.cfg.getboolean("results"))
         from taskbar import Taskbar
         self.taskbar = Taskbar(bus, self.wire.cast)
         bus.signal_subscribe(None, "org.freedesktop.ScreenSaver", "ActiveChanged", None, None, 0,
@@ -261,9 +292,11 @@ class Band:
         for t in (self.mixer, self.ears, self.wire):
             t.start()
         for fn in (self.inst.warm, self.np_loop, self.follow_audio, self.follow_taps, self.art_worker, self.follow_chart, self.count_time, self.board.run,
-                   self.watch_skins, self.follow_shell, self.updates.at_login):
+                   self.watch_skins, self.follow_shell, self.updates.at_login, self.popups.run):
             threading.Thread(target=fn, daemon=True, name=fn.__name__).start()
         self.lib.scan()
+        if self.cfg.getboolean("app_style") and shapes.stale():
+            self.apply_prefs()
         self.greet()
         loop = GLib.MainLoop()
         for s in (signal.SIGTERM, signal.SIGINT):
@@ -365,6 +398,10 @@ class Band:
             self.look = look
         except (OSError, ValueError, KeyError) as e:
             print(f"No skin: {e}", file=sys.stderr)
+        self.wear()
+
+    def wear(self):
+        self.worn.tell(look=self.look, set={"lock": self.cfg.getboolean("lock"), "relax": "RX" in self.mods, **self.clocks})
 
     def skins(self):
         """The picker's list. Reading a few hundred skins takes a moment, so it happens elsewhere."""
@@ -400,7 +437,24 @@ class Band:
         """KDE's side of the settings: pointer size, panel, and the mods that change KDE (HD, FL, EZ, DT)."""
         def go():
             subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--prefs"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.popups.due.set()
         threading.Thread(target=go, daemon=True).start()
+
+    def has_bar(self):
+        return any(getattr(c, "bar", False) for c in self.wire.clients)
+
+    def tell_bar(self):
+        """A taskbar came or went, which changes what the settings show."""
+        on = self.has_bar()
+        if on != self.bar:
+            self.bar = on
+            self.wire.cast({"t": "bar", "on": on})
+
+    def take_bar(self, client):
+        """Plectrum's taskbar in the place of KDE's. Plasma restarts for it, so there is only something to say if it did not work."""
+        r = subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--taskbar"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if r.returncode:
+            client.send({"t": "bar", "on": False, "error": (r.stderr.strip().splitlines() or ["That did not work"])[-1]})
 
     # ------------------------------------------------------------ trying a skin on, and new ones arriving
     def try_on(self, sid, secs=30):
@@ -607,6 +661,7 @@ class Band:
             self.rebuild()
         if "AP" in changed and "AP" in new:
             threading.Thread(target=self.autopilot, kwargs={"now": True}, daemon=True).start()
+        self.wear()         # the lock screen reads whether Relax is on
         self.wire.cast(self.config_message())
 
     def autopilot(self, login=False, now=False):
@@ -647,11 +702,16 @@ class Band:
         if any(c not in self.wire.clients for c, _ in list(self.screens.values())):
             self.screens = {n: v for n, v in self.screens.items() if v[0] in self.wire.clients}
             self.wire.cast(self.screens_message())
-        watched = not self.locked and any(c.frames for c in self.wire.clients)
+        homes = frozenset(id(c) for c in self.wire.clients if getattr(c, "over", False))
+        self.popups.there(homes)
+        self.prompt.there(bool(homes))
+        watched = any(c.frames and (not self.locked or getattr(c, "greeter", False)) for c in self.wire.clients)
         (self.ears.wanted.set if watched else self.ears.wanted.clear)()
+        self.tell_bar()
 
     def on_lock(self, locked):
         self.locked, self.streak = locked, 0
+        self.rest.lock(locked)
         self.board.pause(locked)
         self.on_clients()
 
@@ -1024,10 +1084,11 @@ class Band:
                 self.stats["minutes"] = self.stats.get("minutes", 0) + 1
                 self.today()["minutes"] += 1
                 self.save_stats()
-            try:
-                self.autopilot()
-            except Exception:
-                traceback.print_exc()
+            for step in (self.autopilot, self.rest.step):
+                try:
+                    step()
+                except Exception:
+                    traceback.print_exc()
 
     def send_library(self, client=None):
         ours = self.juke.queue()
@@ -1205,6 +1266,13 @@ class Band:
             url = BROWSE.get(str(m.get("where")))
             if url:
                 subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif c == "break":
+            self.rest.on_message(m.get("do"))
+        elif c == "bye":                # the results are up, instead of KDE's logout screen
+            GLib.idle_add(self.prompt.shown)
+        elif c == "over":               # the layer above the windows (Over.qml)
+            client.over = True
+            self.on_clients()
         elif c == "mix":
             client.send(self.mix_message())
         elif c == "part":
@@ -1264,6 +1332,7 @@ class Band:
         elif c == "hello":
             client.frames = bool(m.get("frames"))
             self.on_clients()
+            client.send({"t": "hello"})
             client.send({"t": "np", "np": self.np})
             client.send({"t": "look", "look": self.look})
             client.send(self.config_message())
@@ -1296,6 +1365,15 @@ class Band:
             else:
                 client.send(self.updates.message())
                 self.updates.look(now=m.get("do") == "look")
+        elif c == "bar":            # do: here (from a taskbar of ours), ask (the settings: is there one?), take (put it in the place of KDE's)
+            if m.get("do") == "take":
+                threading.Thread(target=self.take_bar, args=(client,), daemon=True).start()
+                return
+            if m.get("do") == "here":
+                client.bar = True
+                self.tell_bar()
+            else:
+                client.send({"t": "bar", "on": self.has_bar()})
         elif c == "away":
             j, away = int(m.get("j", -1)), self.listed[1]
             if 0 <= j < len(away):
@@ -1344,6 +1422,15 @@ class Band:
                 self.screens[no] = (client, {"no": no, "name": str(m.get("name", ""))[:80], "role": str(m.get("role", ""))[:20],
                                              "conf": {k: v for k, v in conf.items() if k in SCREEN_KEYS}})
                 self.wire.cast(self.screens_message())
+        elif c == "greeter":        # the lock screen: the only one that may still move to the music while it is locked
+            client.greeter = True
+            self.on_clients()
+        elif c == "place":          # where the circle stands on a screen at rest: the lock screen starts and ends there
+            self.clocks = {"h12": bool(m.get("h12")), "own": bool(m.get("own"))}
+            at = m.get("at")
+            if isinstance(at, list) and len(at) == 3 and m.get("name"):
+                self.worn.stand(m["name"], *at)
+            self.wear()
         elif c == "screens":
             client.send(self.screens_message())
         elif c == "screenset":      # the settings change another screen; that screen applies it to itself
@@ -1403,6 +1490,7 @@ class Band:
         out = {"t": "cfg", "mute": self.mixer.muted, "volume": round(self.mixer.volume * 100), "mods": self.mods, "trying": bool(self.trying),
                "accent": "#" + c["accent"].lstrip("#").lower() if c["accent"].strip("# ") else "", "cursor_size": int(c.getfloat("cursor_size")), "trail_length": int(c.getfloat("trail_length"))}
         out.update({k: c.getboolean(k) for k in SWITCHES})
+        out["union"] = shapes.there()       # the settings say so if KDE has nothing to draw app_style with
         out.update({k: c[k] if c[k] in CHOICES[k] else DEFAULTS[k] for k in CHOICES})
         out.update({k: c[k] for k in ("day_skin", "night_skin")})
         return out
@@ -1419,6 +1507,10 @@ class Band:
                 subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--cursor-only"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             elif key == "cursor_middle":
                 self.rebuild()
+            elif key == "results":
+                GLib.idle_add(self.prompt.check)
+            elif key in KDE_SIDE:
+                self.apply_prefs()
         elif key in CHOICES and value in CHOICES[key]:
             self.save(key, value)
             if key == "cursor_spin":
@@ -1436,6 +1528,7 @@ class Band:
         elif key in ("day_skin", "night_skin") and (value in ("", "default") or (isinstance(value, str) and len(value) == 10 and value.isalnum())):
             self.save(key, value)
         self.wire.cast(self.config_message())
+        self.wear()
 
     def save(self, key, value):
         with self.cfg_lock:
@@ -1480,6 +1573,12 @@ class Band:
         elif method == "Pointer":       # from the KWin script: the pointer went to another screen
             self.pointer = a[0]
             self.wire.cast({"t": "pointer", "screen": a[0]})
+        elif method == "Windows":       # from the window switcher and the overview: the skin, and the apps behind these ids
+            try:
+                apps = [str(a) for a in json.loads(a[0])][:200]
+            except (ValueError, TypeError):
+                apps = []
+            out = GLib.Variant("(s)", (json.dumps({"look": self.look, "apps": self.board.about(apps)}),))
         elif method == "Status":
             clock = self.ears.an.clock
             out = GLib.Variant("(s)", (json.dumps({
