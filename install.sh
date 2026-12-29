@@ -75,7 +75,8 @@ else die "This needs pacman, dnf, apt or NixOS."; fi
 
 have plasmashell || die "KDE Plasma is not installed. Install it, log in to a Plasma session and run this again:
     $plasma"
-[ -n "$v" ] || v=$(plasmashell --version 2>/dev/null | awk '{print $NF}')
+[ -n "$v" ] || v=$(plasmashell --version 2>/dev/null | awk '{print $NF}' || true)
+[ -n "$v" ] || v=$(kwin_wayland --version 2>/dev/null | awk '{print $NF}' || true)      # over ssh plasmashell finds no screen and says nothing; KWin has the same number
 v=${v#*:}; v=${v%%[-+~]*}        # drop the epoch and the packaging suffix
 [ "$(printf '%s\n' 6.3 "${v:-0}" | sort -V | head -1)" = 6.3 ] || die "Plectrum needs Plasma 6.3 or newer; this is ${v:-unknown}. (Debian: version 13.)"
 
@@ -108,15 +109,18 @@ if [ -d "$DATA/hitcircle" ] || [ -f "$CONF/systemd/user/hitcircle-hitsounds.serv
     id -nG | grep -qw input && say "The old theme asked you to join the 'input' group. Plectrum does not need it: sudo gpasswd -d $USER input"
 fi
 
+# From here on the new files are in place, but the desktop is not set up yet. Should something stop this halfway (a closed
+# window, logging out), the next login does the rest. apply.sh takes this away when it is done
+later="$CONF/autostart/plectrum-setup.desktop"
+mkdir -p "$CONF/autostart"
+printf '[Desktop Entry]\nType=Application\nName=Plectrum setup\nExec=bash "%s" --at-login %s\nOnlyShowIn=KDE;\n' "$HOME_P/apply.sh" "$layout" >"$later"
+
 say "Copying files"
 mkdir -p "$HOME_P" "$CONF/plectrum" "$CONF/systemd/user" "$CONF/autostart" "$HOME/.local/bin" "$DATA"/{plasma/plasmoids,plasma/shells,plasma/look-and-feel,plasma/desktoptheme,aurorae/themes,color-schemes,konsole,sounds,icons/hicolor/scalable/apps,fonts/plectrum,kwin/effects,kwin/scripts}
 put() { rm -rf "$2/$(basename "$1")"; cp -r "$1" "$2/"; }
 for d in band music shell; do put $d "$HOME_P"; done
 rm -rf "$HOME_P/band/__pycache__"
 cp lib.sh apply.sh uninstall.sh osu.sh update.sh "$HOME_P/"; cp site/install.sh "$HOME_P/get.sh"
-# which Plectrum this is, so the settings can tell when there is a newer one: a download has its commit in the file `commit`, a clone asks git
-commit=$(cat commit); case $commit in *[!0-9a-f]*) commit=$(git rev-parse HEAD 2>/dev/null || true) ;; esac
-printf 'repo=%s\nref=%s\ncommit=%s\n' "${PLECTRUM_REPO:-schpeterzon/plectrum}" "${PLECTRUM_REF:-main}" "$commit" >"$HOME_P/version"
 install -m755 plectrum "$HOME/.local/bin/plectrum"
 
 for p in plasma/plasmoids/*; do
@@ -149,6 +153,9 @@ mkdir -p "$DATA/mime/packages" "$DATA/applications"
 cp theme/plectrum-osk.xml "$DATA/mime/packages/"; sed "s#@HOME@#$HOME#" theme/plectrum-skin.desktop >"$DATA/applications/plectrum-skin.desktop"
 sed "s#@HOME_P@#$HOME_P#" theme/plectrum-update.desktop >"$DATA/applications/plectrum-update.desktop"      # the settings' Update button
 update-mime-database "$DATA/mime" >/dev/null 2>&1 || true; update-desktop-database "$DATA/applications" >/dev/null 2>&1 || true
+# every file is in place, so this is the new Plectrum: the settings compare it with GitHub. A download has its commit in the file `commit`, a clone asks git
+commit=$(cat commit); case $commit in *[!0-9a-f]*) commit=$(git rev-parse HEAD 2>/dev/null || true) ;; esac
+printf 'repo=%s\nref=%s\ncommit=%s\n' "${PLECTRUM_REPO:-schpeterzon/plectrum}" "${PLECTRUM_REF:-main}" "$commit" >"$HOME_P/version"
 [ -z "$skin" ] || (cd / && python3 "$HOME_P/band/skin.py" use "$skin" >/dev/null) || say "That skin did not work, so you get the standard one."
 
 # osu!lazer itself: installed if missing, updated if old (osu.sh never stops the install)
@@ -163,7 +170,7 @@ if [ -n "$terminal" ]; then
     elif [ "$(basename "$shell")" != zsh ]; then
         say "Making zsh your shell (needs sudo)"
         [ -f "$HOME_P/old-shell" ] || echo "$shell" >"$HOME_P/old-shell"
-        sudo usermod -s "$(command -v zsh)" "$(id -un)"
+        sudo usermod -s "$(command -v zsh)" "$(id -un)" || say "Your shell stays as it is."
     fi
 fi
 
@@ -175,11 +182,11 @@ if [ -n "$taps" ] && [ -n "$nixos" ]; then
     fi
 elif [ -n "$taps" ]; then
     say "Installing the typing service"
-    sudo install -Dm644 band/tapd.py /usr/local/lib/plectrum/tapd.py
-    sed "s/@UID@/$(id -u)/" band/plectrum-taps.service | sudo tee /etc/systemd/system/plectrum-taps.service >/dev/null
-    sudo systemctl daemon-reload
-    sudo systemctl enable plectrum-taps.service >/dev/null 2>&1
-    sudo systemctl restart plectrum-taps.service
+    # a wrong password must not cost you the rest of the update
+    { sudo install -Dm644 band/tapd.py /usr/local/lib/plectrum/tapd.py &&
+        sed "s/@UID@/$(id -u)/" band/plectrum-taps.service | sudo tee /etc/systemd/system/plectrum-taps.service >/dev/null &&
+        sudo systemctl daemon-reload && sudo systemctl enable plectrum-taps.service >/dev/null 2>&1 && sudo systemctl restart plectrum-taps.service
+    } || say "The typing service was left as it was. The rest of Plectrum works without it."
 fi
 
 manager=$(basename "$(readlink -e /etc/systemd/system/display-manager.service)" .service)
@@ -203,7 +210,6 @@ if in_plasma; then
     bash "$HOME_P/apply.sh" $layout
     say "Done. Log out and back in once so every app picks up the font and pointer."
 else
-    printf '[Desktop Entry]\nType=Application\nName=Plectrum setup\nExec=bash "%s" %s\nOnlyShowIn=KDE;\n' "$HOME_P/apply.sh" "$layout" >"$CONF/autostart/plectrum-setup.desktop"
     say "Done. Log in to a Plasma session and Plectrum sets itself up."
 fi
 say "Undo everything: ~/.local/bin/plectrum uninstall"

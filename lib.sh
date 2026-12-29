@@ -44,10 +44,20 @@ setk() { note "$@"; write "$@"; }
 
 shell_js() { busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$1" >/dev/null 2>&1; }
 shell_out() { busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$1" 2>/dev/null | sed 's/^s "//; s/"$//'; }     # what the script print()s
+# Plasma writes its panels to a file on the way out, so the file can only be edited once it is really gone. It runs as a
+# service, or on its own when somebody started it by hand
 shell_stop() {
-    if systemctl --user -q is-active plasma-plasmashell.service 2>/dev/null; then systemctl --user stop plasma-plasmashell.service
-    else kquitapp6 plasmashell >/dev/null 2>&1; fi
-    for _ in $(seq 40); do in_plasma || return 0; sleep 0.25; done
+    local pid n
+    pid=$(busctl --user call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s org.kde.plasmashell 2>/dev/null); pid=${pid#u }
+    systemctl --user stop plasma-plasmashell.service 2>/dev/null
+    [ -n "$pid" ] || return 0
+    for n in $(seq 60); do
+        case $(cut -d' ' -f3 "/proc/$pid/stat" 2>/dev/null) in ''|Z) return 0 ;; esac
+        [ "$n" != 1 ] || busctl --user call org.kde.plasmashell /MainApplication org.qtproject.Qt.QCoreApplication quit >/dev/null 2>&1
+        [ "$n" != 40 ] || kill "$pid" 2>/dev/null       # it does not listen
+        sleep 0.25
+    done
+    return 1
 }
 shell_start() {
     rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}"/plasmashell/qmlcache

@@ -247,6 +247,7 @@ class Band:
         self.watching = False           # pactl tells us when an app starts or stops playing
         self.ears = Ears(self.on_frame, self.on_key, lambda: self.mixer.busy,
                          lambda: not self.watching or "Corked: no" in pactl("list", "sink-inputs"))
+        self.bar = False               # is a taskbar of ours running?
         self.wire = Wire(self.on_message, self.on_clients)
         from board import Board
         self.board = Board(os.path.join(STATE, "apps.json"), lambda: self.wire.cast(self.board.message()))
@@ -438,6 +439,22 @@ class Band:
             subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--prefs"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.popups.due.set()
         threading.Thread(target=go, daemon=True).start()
+
+    def has_bar(self):
+        return any(getattr(c, "bar", False) for c in self.wire.clients)
+
+    def tell_bar(self):
+        """A taskbar came or went, which changes what the settings show."""
+        on = self.has_bar()
+        if on != self.bar:
+            self.bar = on
+            self.wire.cast({"t": "bar", "on": on})
+
+    def take_bar(self, client):
+        """Plectrum's taskbar in the place of KDE's. Plasma restarts for it, so there is only something to say if it did not work."""
+        r = subprocess.run(["bash", os.path.join(HOME, "apply.sh"), "--taskbar"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if r.returncode:
+            client.send({"t": "bar", "on": False, "error": (r.stderr.strip().splitlines() or ["That did not work"])[-1]})
 
     # ------------------------------------------------------------ trying a skin on, and new ones arriving
     def try_on(self, sid, secs=30):
@@ -690,6 +707,7 @@ class Band:
         self.prompt.there(bool(homes))
         watched = any(c.frames and (not self.locked or getattr(c, "greeter", False)) for c in self.wire.clients)
         (self.ears.wanted.set if watched else self.ears.wanted.clear)()
+        self.tell_bar()
 
     def on_lock(self, locked):
         self.locked, self.streak = locked, 0
@@ -1314,6 +1332,7 @@ class Band:
         elif c == "hello":
             client.frames = bool(m.get("frames"))
             self.on_clients()
+            client.send({"t": "hello"})
             client.send({"t": "np", "np": self.np})
             client.send({"t": "look", "look": self.look})
             client.send(self.config_message())
@@ -1346,6 +1365,15 @@ class Band:
             else:
                 client.send(self.updates.message())
                 self.updates.look(now=m.get("do") == "look")
+        elif c == "bar":            # do: here (from a taskbar of ours), ask (the settings: is there one?), take (put it in the place of KDE's)
+            if m.get("do") == "take":
+                threading.Thread(target=self.take_bar, args=(client,), daemon=True).start()
+                return
+            if m.get("do") == "here":
+                client.bar = True
+                self.tell_bar()
+            else:
+                client.send({"t": "bar", "on": self.has_bar()})
         elif c == "away":
             j, away = int(m.get("j", -1)), self.listed[1]
             if 0 <= j < len(away):

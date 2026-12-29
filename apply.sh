@@ -3,12 +3,14 @@
 #   apply.sh [--skin NAME|FILE] [--keep-panel] [--reset-layout]
 # With --skin it only changes the skin. --cursor-only goes back to the settings about the pointer.
 # --prefs only does what the desktop's settings panel asks of KDE: pointer size, panel style and the mods.
+# --taskbar puts Plectrum's taskbar in the place of KDE's. --at-login finishes an install that was cut short.
 set -uo pipefail
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
-keep= reset= only= skin=
+keep= reset= only= skin= wait=
 while [ $# -gt 0 ]; do
-    case $1 in --skin) skin=${2:-}; only=1; shift ;; --keep-panel) keep=1 ;; --reset-layout) reset=1 ;; --cursor-only) only=cursor ;; --prefs) only=prefs ;; *) die "Unknown option: $1" ;; esac; shift
+    case $1 in --skin) skin=${2:-}; only=1; shift ;; --keep-panel) keep=1 ;; --reset-layout) reset=1 ;; --cursor-only) only=cursor ;; --prefs) only=prefs ;; --taskbar) only=taskbar ;; --at-login) wait=1 ;; *) die "Unknown option: $1" ;; esac; shift
 done
+[ -z "$wait" ] || { for _ in $(seq 120); do in_plasma && break; sleep 0.5; done; sleep 3; }       # Plasma is still on its way
 in_plasma || die "Run this inside a Plasma session."
 
 # --- Plectrum's window effects stand in for KDE's, each with its own switch in band.conf
@@ -162,7 +164,44 @@ print(out.join(' '));")
     conf panel slim >"$HOME_P/panel-style"
 }
 [ "$only" = prefs ] && { prefs; exit 0; }
-rm -f "$CONF/autostart/plectrum-setup.desktop"
+
+# --- the taskbar takes the place of KDE's, with the same pins. The file is edited while Plasma is away
+take_bar() {    # the KDE widgets to replace; "all" for every panel, not only those that have Plectrum's widgets in them
+    awk -v kinds=" $1 " -v all="${2:-}" '
+        /^\[/ { split($0, h, /[][]+/); panel = h[3]; own = panel "/" h[5]
+                kind = ($0 ~ /^\[Containments\]\[[0-9]+\]\[Applets\]\[[0-9]+\]$/) ? "applet" : ($0 ~ /^\[Containments\]\[[0-9]+\]\[Applets\]\[[0-9]+\]\[Configuration\]\[General\]$/) ? "settings" : "" }
+        NR == FNR { if (kind == "applet" && /^plugin=org\.plectrum\./) ours[panel] = 1
+                    if (kind == "applet" && $0 == "plugin=org.plectrum.tasks") has[panel] = 1
+                    if (kind == "applet" && /^plugin=org\.kde\.plasma\./ && index(kinds, " " substr($0, 23) " ")) theirs[own] = 1; next }
+        (own in theirs) && !(panel in has) && (all || panel in ours) && kind == "applet" && /^plugin=/ { print "plugin=org.plectrum.tasks"; next }
+        (own in theirs) && !(panel in has) && (all || panel in ours) && kind == "settings" { sub(/^showOnlyCurrentScreen=/, "onlyScreen=") }
+        { print }' "$CONF/$LAYOUT" "$CONF/$LAYOUT" >"$CONF/$LAYOUT.new" && [ -s "$CONF/$LAYOUT.new" ] && mv "$CONF/$LAYOUT.new" "$CONF/$LAYOUT"
+    echo done >"$HOME_P/own-taskbar"
+}
+put_order() { local o; for o in $1; do case $o in [0-9]*=[0-9]*) write "$LAYOUT" "[Containments][${o%%=*}][General]" AppletOrder "${o#*=}" ;; esac; done; }
+if [ "$only" = taskbar ]; then      # the button in the settings. No taskbar at all: it goes next to the launcher
+    order=$(shell_out '
+var bars = ["org.plectrum.tasks", "org.kde.plasma.icontasks", "org.kde.plasma.taskmanager"], home = null, bar = false;
+panels().forEach(function (p) {
+    p.widgets().forEach(function (w) { if (bars.indexOf(w.type) >= 0) bar = true; if (w.type === "org.plectrum.setlist" && !home) home = p; });
+});
+home = home || panels()[0];
+if (!bar && home) {
+    var t = home.addWidget("org.plectrum.tasks");
+    home.currentConfigGroup = ["General"];
+    var order = String(home.readConfig("AppletOrder", "")).split(";").filter(function (s) { return s !== "" && s !== String(t.id); }), at = -1;
+    if (!order.length) order = home.widgets().map(function (w) { return String(w.id); }).filter(function (s) { return s !== String(t.id); });
+    home.widgets().forEach(function (w) { if (w.type === "org.plectrum.setlist") at = order.indexOf(String(w.id)); });
+    order.splice(at + 1, 0, String(t.id));
+    print(home.id + "=" + order.join(";") + " ");
+}')
+    sleep 1
+    shell_stop || die "Plasma did not stop, so the panel stays as it is. Log out and back in, then try again."
+    put_order "$order"
+    take_bar "icontasks taskmanager" all
+    shell_start
+    exit 0
+fi
 
 # --- build the look (an update keeps the skin you have)
 look() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$HOME_P/look.json" "$1" 2>/dev/null; }
@@ -299,7 +338,7 @@ pins = pins.split(",").filter(function (u) { return u && (u.indexOf("application
     if (type === "org.plectrum.finder") w.globalShortcut = "Alt+Space";
 });'
     sleep 2
-    : >"$HOME_P/panel-2"; : >"$HOME_P/own-taskbar"
+    : >"$HOME_P/panel-2"; echo done >"$HOME_P/own-taskbar"
 fi
 # the clock, calendar and search bar came later: put them into a panel made before them, once.
 # Plasma keeps its own idea of the order while it runs, so the order is written after it stops.
@@ -328,8 +367,8 @@ panels().forEach(function (p) {
     sleep 1
     : >"$HOME_P/panel-2"
 fi
-shell_stop
-for o in $order; do case $o in [0-9]*=[0-9]*) write "$LAYOUT" "[Containments][${o%%=*}][General]" AppletOrder "${o#*=}" ;; esac; done
+shell_stop || die "Plasma did not stop, so its panels were left alone. Log out and back in, and Plectrum does the rest."
+put_order "$order"
 rm -rf "$HOME_P/wallpapers" "$HOME_P/finish" "$DATA"/aurorae/themes/plectrum-{sunburst,surf,midnight,bubblegum} "$DATA"/{color-schemes,konsole}/Plectrum{Sunburst,Surf,Midnight,Bubblegum}.*
 # wallpapers get no mouse events, so the stage is a desktop containment: swap it in for the folder view, on every
 # screen (the other screens show songs, a leaderboard or the visualiser). Once more for those who had it before that.
@@ -338,18 +377,9 @@ if [ -n "$reset" ] || [ ! -f "$HOME_P/stage-everywhere" ]; then
         && mv "$CONF/$LAYOUT.new" "$CONF/$LAYOUT"
     : >"$HOME_P/stage-everywhere"
 fi
-# the taskbar came later as well: it takes the place of KDE's in the panels that have Plectrum's widgets in them, with
-# the same pins. Once, so whoever puts KDE's back keeps it.
-if [ ! -f "$HOME_P/own-taskbar" ] && [ -z "$keep" ] && [ -f "$CONF/$LAYOUT" ]; then
-    awk '
-        /^\[/ { split($0, h, /[][]+/); panel = h[3]; own = panel "/" h[5]
-                kind = ($0 ~ /^\[Containments\]\[[0-9]+\]\[Applets\]\[[0-9]+\]$/) ? "applet" : ($0 ~ /^\[Containments\]\[[0-9]+\]\[Applets\]\[[0-9]+\]\[Configuration\]\[General\]$/) ? "settings" : "" }
-        NR == FNR { if (kind == "applet" && /^plugin=org\.plectrum\./) ours[panel] = 1; if (kind == "applet" && $0 == "plugin=org.kde.plasma.icontasks") theirs[own] = 1; next }
-        (panel in ours) && (own in theirs) && kind == "applet" && /^plugin=/ { print "plugin=org.plectrum.tasks"; next }
-        (panel in ours) && (own in theirs) && kind == "settings" { sub(/^showOnlyCurrentScreen=/, "onlyScreen=") }
-        { print }' "$CONF/$LAYOUT" "$CONF/$LAYOUT" >"$CONF/$LAYOUT.new" && [ -s "$CONF/$LAYOUT.new" ] && mv "$CONF/$LAYOUT.new" "$CONF/$LAYOUT"
-    : >"$HOME_P/own-taskbar"
-fi
+# the taskbar came later as well. Once, so whoever puts KDE's back keeps it. (An empty mark is from the first version,
+# which made it before it knew whether it had worked.)
+[ -s "$HOME_P/own-taskbar" ] || [ -n "$keep" ] || [ ! -f "$CONF/$LAYOUT" ] || take_bar icontasks
 # screens plugged in later get it too: Plasma takes the desktop for a new screen from the global theme. Only the
 # name is set, nothing of the theme is applied (uninstall puts the old name back)
 setk kdeglobals "[KDE]" LookAndFeelPackage org.plectrum.desktop
@@ -359,6 +389,7 @@ systemctl --user daemon-reload
 systemctl --user enable plectrum-band.service >/dev/null 2>&1
 systemctl --user restart plectrum-band.service
 shell_start
+rm -f "$CONF/autostart/plectrum-setup.desktop"      # that was all of it, see install.sh
 # KWin caches its add-on list for the first seconds of a session, so check and ask again
 for _ in $(seq 25); do
     e=$(busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects isEffectLoaded s plectrum_strike 2>/dev/null)

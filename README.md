@@ -268,6 +268,8 @@ Pick **Hit circles**, **Slider**, **Plates** or **Just icons** under **Settings 
 
 Unread counts and copy or download progress show on the icon. Colours, size, window titles, place, grouping and what a middle click does are all in the settings.
 
+Still KDE's taskbar in your panel? **Settings → Taskbar → Use Plectrum's** puts this one in its place and keeps your pins.
+
 </details>
 
 ## <img src="docs/previews/ui/hit-windows.svg" width="44" align="absmiddle" alt="">Windows

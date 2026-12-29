@@ -20,6 +20,8 @@ Item {
     property var samples: []
     property var folders: []                // where the songs come from, and how many there are
     property var update: ({ state: "", busy: false, have: "", count: 0, news: [] })       // is there a newer Plectrum?
+    property bool ownBar: true              // is a taskbar of Plectrum's running? (until the answer comes: yes, so that nothing flashes by)
+    property bool taking: false             // it is being put in the place of KDE's
     property var screens: ({})              // screen number -> what it shows and how (the screens tell the daemon)
     property var screenNos: []              // the other screens, in order: changes only when one comes or goes
     readonly property var sections: [["skin", "palette", "Skin"], ["mix", "layers", "Mix"], ["visual", "music", "Visualiser"], ["pointer", "pointer", "Pointer"],
@@ -71,6 +73,7 @@ Item {
             else if (m.t === "samples") panel.samples = m.list || [];
             else if (m.t === "folders") panel.folders = m.list || [];
             else if (m.t === "update") panel.update = m;
+            else if (m.t === "bar") { panel.ownBar = m.on; panel.taking = false; if (m.error) note.say(m.error, true); }
             else if (m.t === "updating") note.say(m.ok ? "The update runs in a terminal window" : "No terminal opened. Run this in one:  plectrum update", !m.ok);
             else if (m.t === "exported") note.say(m.error ? m.error : "Saved " + m.file + " in your Downloads", !!m.error);
             else if (m.t === "screens") {
@@ -82,7 +85,7 @@ Item {
             }
         }
     }
-    onShownChanged: if (shown) { link.send({ c: "samples" }); link.send({ c: "screens" }); link.send({ c: "folders" }); link.send({ c: "update" }); }
+    onShownChanged: if (shown) { link.send({ c: "samples" }); link.send({ c: "screens" }); link.send({ c: "folders" }); link.send({ c: "update" }); link.send({ c: "bar", "do": "ask" }); }
     onTabChanged: if (shown && tab === "music") link.send({ c: "folders", rescan: true });     // a drive may have come or gone
 
     width: side + 640 * u
@@ -685,6 +688,20 @@ Item {
             readonly property string style: panel.cfg.task_style || "circles"
             readonly property string titles: panel.cfg.task_titles || "auto"
             spacing: 8 * panel.u
+            Rectangle {     // KDE's is still there, and nothing on this page does anything to it
+                visible: !panel.ownBar
+                width: parent.width; height: Math.max(why.height, use.height) + 32 * panel.u; radius: 12 * panel.u
+                color: panel.look.c.b4
+                border { width: 2 * panel.u; color: panel.look.c.accent }
+                Column {
+                    id: why
+                    anchors { left: parent.left; leftMargin: 24 * panel.u; right: use.left; rightMargin: 16 * panel.u; verticalCenter: parent.verticalCenter }
+                    spacing: 3 * panel.u
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: "Your panel has another taskbar"; font { family: panel.look.font; weight: 700; pixelSize: 22 * panel.u } color: "white" }
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: "This page is about Plectrum's. It can take the place of KDE's and keep your pins. The desktop is gone for a few seconds."; font { family: panel.look.font; weight: 600; pixelSize: 17 * panel.u } color: panel.look.c.dim }
+                }
+                Pill { id: use; ui: panel; strong: true; enabled: !panel.taking; text: panel.taking ? "One moment…" : "Use Plectrum's"; anchors { right: parent.right; rightMargin: 18 * panel.u; verticalCenter: parent.verticalCenter } onClicked: { panel.taking = true; panel.link.send({ c: "bar", "do": "take" }); } }
+            }
             Title { ui: panel; icon: "palette"; text: "Style"; hint: "Every change shows on your taskbar at once. For another panel: right-click it, Add Widgets, Plectrum Taskbar." }
             BarStyles {
                 width: parent.width
