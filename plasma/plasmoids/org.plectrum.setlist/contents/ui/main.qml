@@ -17,8 +17,11 @@ PlasmoidItem {
     function toggle() {
         if (!list)
             list = window.createObject(root, { visualParent: root });
-        if (!list.visible)
-            list.visualParent = here.aim();
+        if (list.visible) {         // the key again: out, or back in if it was on its way out
+            list.page.leaving ? list.page.arrive() : list.page.leave();
+            return;
+        }
+        list.visualParent = here.aim();
         list.toggle();
     }
     Connections { target: Plasmoid; function onActivated() { root.toggle(); } }
@@ -75,6 +78,7 @@ PlasmoidItem {
         id: window
         Kicker.DashboardWindow {
             id: dash
+            property alias page: page
             onVisibleChanged: here.dim(visible)
             backgroundColor: "transparent"
             onKeyEscapePressed: page.back()

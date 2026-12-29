@@ -56,7 +56,7 @@ PlasmoidItem {
         id: mini
         readonly property bool upright: Plasmoid.formFactor === PlasmaCore.Types.Vertical
         property var levels: [0, 0, 0, 0, 0]
-        Layout.minimumWidth: upright ? 0 : height + label.width + (label.text ? height * 0.35 : 0)
+        Layout.minimumWidth: upright ? 0 : height + label.width + Math.min(height * 0.35, label.width)
         Layout.minimumHeight: upright ? width : 0
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
@@ -66,7 +66,9 @@ PlasmoidItem {
 
         Row {           // five small bars while something plays, a note otherwise
             id: meter
-            visible: root.playing
+            opacity: root.playing ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 260 } }
             x: (parent.height - width) / 2
             width: parent.height * 0.48; height: parent.height * 0.5
             anchors.verticalCenter: parent.verticalCenter
@@ -83,23 +85,51 @@ PlasmoidItem {
                 }
             }
         }
-        Glyph { visible: !root.playing; x: (parent.height - width) / 2; anchors.verticalCenter: parent.verticalCenter; width: parent.height * 0.46; name: "music" }
-        Text {
+        Glyph { opacity: 1 - meter.opacity; scale: 1 - meter.opacity * 0.4; x: (parent.height - width) / 2; anchors.verticalCenter: parent.verticalCenter; width: parent.height * 0.46; name: "music" }
+        Item {          // the song's title, or the combo while you type; the row makes room for it bit by bit
             id: label
+            readonly property bool counting: root.streak > 4
+            readonly property string title: root.np ? root.np.title : ""
+            property real turn: 1           // the old title goes out at the top, the new one comes in from below
             visible: !mini.upright
             x: parent.height * 1.02
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, mini.height * 6)
-            text: mini.upright ? "" : root.streak > 4 ? root.streak + "x" : root.np ? root.np.title : ""
-            elide: Text.ElideRight; textFormat: Text.PlainText
-            font { family: root.streak > 4 ? theme.round : theme.font; weight: root.streak > 4 ? 600 : 700; pixelSize: mini.height * (root.streak > 4 ? 0.56 : 0.36) }
-            color: root.streak > 99 ? "#ffcc22" : "white"
-            transformOrigin: Item.Left
+            height: parent.height
+            width: mini.upright ? 0 : counting ? combo.implicitWidth : Math.min(song.implicitWidth, mini.height * 6)
+            Behavior on width { NumberAnimation { duration: 420; easing.type: Easing.OutExpo } }
+            onTitleChanged: { old.text = song.text; song.text = title; turning.restart(); }
+            Component.onCompleted: { song.text = title; turning.complete(); }
+            NumberAnimation { id: turning; target: label; property: "turn"; from: 0; to: 1; duration: 460; easing.type: Easing.OutCubic }
+            component Name: Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, mini.height * 6)
+                elide: Text.ElideRight; textFormat: Text.PlainText
+                font { family: theme.font; weight: 700; pixelSize: mini.height * 0.36 }
+                color: "white"
+            }
+            Item {
+                anchors.fill: parent
+                clip: true
+                opacity: label.counting ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 180 } }
+                Name { id: old; anchors.verticalCenterOffset: -label.turn * mini.height * 0.34; opacity: Math.max(0, 1 - label.turn * 1.8) }
+                Name { id: song; anchors.verticalCenterOffset: (1 - label.turn) * mini.height * 0.34; opacity: label.turn }
+            }
+            Text {
+                id: combo
+                anchors.verticalCenter: parent.verticalCenter
+                text: (label.counting ? root.streak : last) + "x"
+                property int last: 5
+                font { family: theme.round; weight: 600; pixelSize: mini.height * 0.56 }
+                color: root.streak > 99 ? "#ffcc22" : "white"
+                transformOrigin: Item.Left
+                opacity: label.counting ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 180 } }
+            }
         }
         SequentialAnimation {
             id: bump
-            NumberAnimation { target: label; property: "scale"; to: 1.16; duration: 30 }
-            NumberAnimation { target: label; property: "scale"; to: 1; duration: 170; easing.type: Easing.OutBack }
+            NumberAnimation { target: combo; property: "scale"; to: 1.16; duration: 30 }
+            NumberAnimation { target: combo; property: "scale"; to: 1; duration: 170; easing.type: Easing.OutBack }
         }
         Text {          // combo break
             id: lost
@@ -119,7 +149,7 @@ PlasmoidItem {
                 mini.levels = m ? [0, 1, 2, 3, 4].map(i => Math.min(1, Math.sqrt(Math.max.apply(null, m.slice(edge[i], edge[i + 1])) / 255) * (1 + i * 0.15))) : [0, 0, 0, 0, 0];
             }
             function onTapped(snapped) {
-                if (root.streak > 4) bump.restart();
+                if (root.streak > 4) { bump.restart(); combo.last = root.streak; }
                 if (snapped) { lost.text = snapped + "x"; fall.restart(); }
             }
         }

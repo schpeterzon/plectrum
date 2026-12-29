@@ -34,6 +34,9 @@ Item {
 
     onShownChanged: if (shown) Qt.callLater(() => { if (carousel.currentIndex <= 0) carousel.positionViewAtBeginning(); })
     function reset() { sub = -1; carousel.currentIndex = 0; carousel.positionViewAtBeginning(); carousel.lastMouse = Qt.point(-1, -1); carousel.hot = -1; }
+    // another list came in: its rows pour in from the right, one after the other
+    function pour() { pouring.restart(); }
+    NumberAnimation { id: pouring; target: carousel; property: "flow"; from: 0; to: 1; duration: 520; easing.type: Easing.OutCubic }
     function step(d) {
         const it = carousel.currentItem, subs = it ? it.subs.length : 0;
         carousel.hot = -1;
@@ -171,6 +174,7 @@ Item {
     ListView {
         id: carousel
         property int hot: -1
+        property real flow: 1
         property point lastMouse: Qt.point(-1, -1)
         x: page.width * 0.44
         width: page.width - x
@@ -200,6 +204,9 @@ Item {
             readonly property bool hot: carousel.hot === index
             readonly property real bow: { const d = (y - carousel.contentY + 48 * page.u) / page.height - 0.5; return d * d * 4; }
             readonly property color own: page.look.combo(index)
+            readonly property real late: carousel.flow >= 1 ? 0 : 1 - Math.max(0, Math.min(1, carousel.flow * 1.9 - (y - carousel.contentY) / page.height * 0.9))
+            transform: Translate { x: row.late * row.late * 420 * page.u }
+            opacity: 1 - row.late
             width: carousel.width
             height: (96 + subs.length * 69) * page.u
             Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutExpo } }

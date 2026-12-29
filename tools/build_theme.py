@@ -57,7 +57,13 @@ def frame(pre, ox, oy, r, mid, fill, line="", lw=1.0):
                 sweep = 1 if (i == 0) == (j == 0) else 0
                 d = f"M{cx} {cy} L{ex} {cy} A{r} {r} 0 0 {sweep} {cx} {ey} Z"
                 g = f'<path d="{d}" {fill}/>'
-                if line:
+                if line and r > lw:
+                    # a filled ring and not a stroke: Qt adds the pen's width to a stroke's size, so the piece came out
+                    # half a pixel too big, and popups had a gap in their corners on a screen scaled to 200%
+                    q = r - lw
+                    sx, sy = (cx - q if i == 0 else cx + q), (cy - q if j == 0 else cy + q)
+                    g += f'<path d="M{ex} {cy} A{r} {r} 0 0 {sweep} {cx} {ey} L{cx} {sy} A{q} {q} 0 0 {1 - sweep} {sx} {cy} Z" {line.replace("stroke", "fill")}/>'
+                elif line:      # a square box: only a dot, where the lines meet
                     q = r - lw / 2
                     sx, sy = (cx - q if i == 0 else cx + q), (cy - q if j == 0 else cy + q)
                     g += f'<path d="M{sx} {cy} A{q} {q} 0 0 {sweep} {cx} {sy}" fill="none" stroke-width="{lw}" {line}/>'
@@ -71,12 +77,17 @@ def frame(pre, ox, oy, r, mid, fill, line="", lw=1.0):
     return "\n".join(out), s
 
 
-def shadow(ox, oy, ext, alpha):
-    """Plasma shadow pieces around nothing in particular; returns (body, defs)."""
+def shadow(ox, oy, ext, alpha, r=0):
+    """Plasma shadow pieces around a box with corners of radius r; returns (body, defs).
+    The corner pieces are r bigger than the margin, so they reach in under the box and fill what its round corners leave open."""
     stops = "".join(f'<stop offset="{o}" stop-color="#000" stop-opacity="{a * alpha:.3f}"/>' for o, a in FALL)
+    R = ext + r
+    # the same edge, begun r further out; nothing under the box itself, which is a little see-through
+    around = stops if not r else f'<stop offset="{(r - 1.5) / R:.4f}" stop-color="#000" stop-opacity="0"/>' + "".join(
+        f'<stop offset="{(r - 1 if o == 0 else r + o * ext) / R:.4f}" stop-color="#000" stop-opacity="{a * alpha:.3f}"/>' for o, a in FALL)
     defs, body, k = "", "", 8
-    at = {"topleft": (0, 0, ext, ext), "top": (ext, 0, k, ext), "topright": (ext + k, 0, ext, ext), "left": (0, ext, ext, k), "center": (ext, ext, k, k),
-          "right": (ext + k, ext, ext, k), "bottomleft": (0, ext + k, ext, ext), "bottom": (ext, ext + k, k, ext), "bottomright": (ext + k, ext + k, ext, ext)}
+    at = {"topleft": (0, 0, R, R), "top": (R, 0, k, ext), "topright": (R + k, 0, R, R), "left": (0, R, ext, k), "center": (R, R, k, k),
+          "right": (R + k + r, R, ext, k), "bottomleft": (0, R + k, R, R), "bottom": (R, R + k + r, k, ext), "bottomright": (R + k, R + k, R, R)}
     for n, (x, y, w, h) in at.items():
         x, y, gid = x + ox, y + oy, f"sh-{n}"
         if n == "center":
@@ -87,11 +98,11 @@ def shadow(ox, oy, ext, alpha):
             paint = f'fill="url(#{gid})"'
         else:
             cx, cy = x + (w if "left" in n else 0), y + (h if "top" in n else 0)
-            defs += f'<radialGradient id="{gid}" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{ext}">{stops}</radialGradient>'
+            defs += f'<radialGradient id="{gid}" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{R}">{around}</radialGradient>'
             paint = f'fill="url(#{gid})"'
         body += f'<rect id="shadow-{n}" x="{x}" y="{y}" width="{w}" height="{h}" {paint}/>\n'
     for n, (x, y, w, h) in {"top": (0, 0, k, ext), "bottom": (12, 0, k, ext), "left": (24, 0, ext, k), "right": (24, 12, ext, k)}.items():
-        body += f'<rect id="shadow-hint-{n}-margin" x="{ox + x}" y="{oy + 100 + y}" width="{w}" height="{h}" fill-opacity="0"/>\n'
+        body += f'<rect id="shadow-hint-{n}-margin" x="{ox + x}" y="{oy + 100 + 2 * r + y}" width="{w}" height="{h}" fill-opacity="0"/>\n'
     return body, defs
 
 
@@ -110,7 +121,7 @@ def plasma_style():
     def box(path, r, op, margin, ext, alpha, extra="", sheen=False):
         a, size = frame("", 0, 0, r, 16, bg.format(op), edge)
         b, _ = frame("mask-", 100, 0, r, 16, 'fill="#000"')
-        c, defs = shadow(0, 100, ext, alpha)
+        c, defs = shadow(0, 100, ext, alpha, r)
         if sheen:       # lighter at the top, like osu!'s toolbar; the middle piece stretches, and the light with it
             defs += ('<linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.07"/>'
                      '<stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>')

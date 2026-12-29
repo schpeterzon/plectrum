@@ -14,6 +14,8 @@ plain samples, nothing else leaves the archive, and no path inside it is ever us
 """
 import colorsys
 import configparser
+import contextlib
+import fcntl
 import hashlib
 import io
 import json
@@ -309,7 +311,7 @@ def instafade(skin):
 
 
 def hit_circle(skin, combo):
-    """(tinted circle, overlay) as squares of the same size in osu! pixels, or None if there is nothing to see."""
+    """(tinted circle, overlay, their size in osu! pixels, the circle without its colour or None), all square, or None if there is nothing to see."""
     c, o = skin.image("hitcircle"), skin.image("hitcircleoverlay", frames=True)
     whole = None
     if not c and not o:
@@ -334,7 +336,7 @@ def hit_circle(skin, combo):
     for im in (c, o):
         im.putalpha(ImageChops.multiply(im.getchannel("A"), edge))
     both = np.asarray(ImageChops.lighter(c.getchannel("A"), o.getchannel("A")), dtype=np.float32)
-    return (c if whole else tint(c, combo), o, side) if both.mean() > 5 else None
+    return (c if whole else tint(c, combo), o, side, None if whole else c) if both.mean() > 5 else None
 
 
 def main_colour(im):
@@ -470,11 +472,14 @@ def build(skin, out, parts=None, opts=None, light=False):
     if hc:
         look["circle"] = round(hc[2] / 118, 4)          # osu! draws a 118 px circle on a 128 px picture
         keep("circle", hc[0]), keep("overlay", hc[1])
+        if hc[3]:                                       # for circles in every combo colour: the taskbar's
+            keep("plain", hc[3], cap=256)
         look["overlayAbove"] = cs.flag("general", "hitcircleoverlayabovenumber", True) and cs.flag("general", "hitcircleoverlayabovenumer", True)
     if cs:
         ap = cs.image("approachcircle")
         if ap:
             keep("approach", tint(ap[0], combo[0]), ap[1])
+            keep("approachplain", ap[0], ap[1], cap=256)
         elif ap is False:
             look["noApproach"] = True
     ns = sk("numbers")
@@ -705,7 +710,21 @@ class Opener:
         return self.done.get(path)
 
 
+@contextlib.contextmanager
+def alone():
+    """One skin at a time, whoever asks: the daemon, the installer or a terminal. Each of them clears away what the others made."""
+    os.makedirs(HOME, exist_ok=True)
+    with open(os.path.join(HOME, "skin.lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def use(what):
+    with alone():
+        return dress(what)
+
+
+def dress(what):
     import theme
     path = None
     if what == "random":

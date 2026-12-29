@@ -84,12 +84,28 @@ DEFAULTS = {
     "vis_colours": "combo",     # their colours: combo, accent or picture (the song's)
     "vis_strength": "normal",   # calm, normal or wild
     "update_check": "yes",      # ask GitHub at login whether there is a newer Plectrum
+    "task_style": "circles",    # the taskbar: circles, slider, plates or icons
+    "task_size": "normal",      # its icons: small, normal or large
+    "task_titles": "auto",      # window titles: all, active (only the window in front) or off; auto = all with plates, off with the others
+    "task_colours": "combo",    # combo, accent, or app (each app's own colour, from its icon)
+    "task_align": "start",      # start, or centre: in the middle of the screen
+    "task_preview": "pictures", # when you point at an app: pictures, names or off
+    "task_middle": "new",       # middle click: new (another window), close or off
+    "task_wheel": "yes",        # the wheel goes from window to window
+    "task_peek": "yes",         # pointing at a preview shows where that window is
+    "task_beat": "yes",         # move to the music
+    "task_numbers": "no",       # show the numbers for Meta+1 to Meta+9
+    "task_group": "yes",        # an app's windows under one icon
+    "task_desktop": "yes",      # only the windows of the virtual desktop you are on
 }
 MODS = ("HD", "FL", "NC", "DC", "RX", "HR", "EZ", "DT", "AP")
 CHOICES = {"cursor_spin": ("skin", "spin", "still"), "trail": ("skin", "smoke", "comet", "combo", "off"), "clicks": ("ring", "hit", "light", "off"),
            "autopilot": ("login", "daily", "daynight"), "panel": ("slim", "floating", "toolbar"),
-           "vis_colours": ("combo", "accent", "picture"), "vis_strength": ("calm", "normal", "wild")}
-SWITCHES = ("skin_cursor", "window_sounds", "volume_scale", "welcome", "cursor_middle", "watch_downloads", "favourites_only", "vis_circle", "update_check")
+           "vis_colours": ("combo", "accent", "picture"), "vis_strength": ("calm", "normal", "wild"),
+           "task_style": ("circles", "slider", "plates", "icons"), "task_size": ("small", "normal", "large"), "task_titles": ("auto", "off", "active", "all"),
+           "task_colours": ("combo", "accent", "app"), "task_align": ("start", "centre"), "task_preview": ("pictures", "names", "off"), "task_middle": ("new", "close", "off")}
+SWITCHES = ("skin_cursor", "window_sounds", "volume_scale", "welcome", "cursor_middle", "watch_downloads", "favourites_only", "vis_circle", "update_check",
+            "task_wheel", "task_peek", "task_beat", "task_numbers", "task_group", "task_desktop")
 # what the settings may change on another screen (that screen's own plasmoid settings), and the values each may take
 SCREEN_KEYS = {
     "role": lambda v: v in ("main", "songs", "board", "visualiser", "results", "clock", "playing", "calm"),
@@ -217,6 +233,8 @@ class Band:
 
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         bus.register_object("/org/plectrum/Band", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], self.on_call)
+        from taskbar import Taskbar
+        self.taskbar = Taskbar(bus, self.wire.cast)
         bus.signal_subscribe(None, "org.freedesktop.ScreenSaver", "ActiveChanged", None, None, 0,
                              lambda *a: self.on_lock(a[5].unpack()[0]))
         Gio.bus_own_name_on_connection(bus, BUS, Gio.BusNameOwnerFlags.NONE, None, None)
@@ -1095,8 +1113,8 @@ class Band:
                 return
             js = ("var s = %d; if (!panels().some(function (p) { return p.screen == s; })) {"
                   " var p = new Panel; p.screen = s; p.location = 'top'; p.height = 2 * Math.floor(gridUnit * 1.8 / 2); p.floating = false;"
-                  " var t = p.addWidget('org.kde.plasma.icontasks'); t.currentConfigGroup = ['General'];"
-                  " t.writeConfig('showOnlyCurrentScreen', true); t.writeConfig('launchers', []);"
+                  " var t = p.addWidget('org.plectrum.tasks'); t.currentConfigGroup = ['General'];"
+                  " t.writeConfig('onlyScreen', true); t.writeConfig('launchers', []);"
                   " p.addWidget('org.kde.plasma.panelspacer'); p.addWidget('org.plectrum.clock'); }" % screen)
             try:
                 Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript",
@@ -1165,6 +1183,8 @@ class Band:
     # ------------------------------------------------------------ messages from the desktop
     def on_message(self, client, m):
         c = m.get("c")
+        if self.taskbar.on_message(client, m):
+            return
         if c == "snd":
             self.sound(str(m.get("n")), int(m.get("i", 0)), gap=0.02)
         elif c == "skins":

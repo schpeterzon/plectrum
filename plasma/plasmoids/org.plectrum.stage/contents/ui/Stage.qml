@@ -67,6 +67,7 @@ Item {
             else if (m.t === "tryon") fitting.take(m);
             else if (m.t === "look") stage.dressed();
             else if (m.t === "art") songs.got(m);
+            else if (m.t === "goto" && (m.screen ? m.screen === stage.screenName : stage.screenIndex <= 0)) { stage.go("settings"); settings.show(m.at); }
             else if (m.t === "dim") {
                 if (m.on && m.screen !== stage.screenName) stage.dimmedBy = m.screen || "?";
                 else if (!m.on && (m.screen || "?") === stage.dimmedBy) stage.dimmedBy = "";

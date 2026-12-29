@@ -18,6 +18,25 @@ function roles(w, on) {
     w.setData(Effect.WindowForceBackgroundContrastRole, on);
     w.setData(Effect.WindowForceBlurRole, on);
 }
+// The app menu and the search bar are windows over the whole screen. What is in them moves by itself; the blur behind
+// them would still come and go in one frame, so they fade.
+function sheet(w) {
+    return w.normalWindow && w.windowClass.split(" ").some(c => c === "plasmashell" || c === "org.kde.plasmashell")
+        && !effects.hasActiveFullScreenEffect && w.width >= w.screen.geometry.width && w.height >= w.screen.geometry.height;
+}
+effects.windowAdded.connect(w => {
+    if (!sheet(w) || effect.isGrabbed(w, Effect.WindowAddedGrabRole))
+        return;
+    roles(w, true);
+    w.plectrumIn = animate({ window: w, duration: animationTime(170), curve: QEasingCurve.OutQuad, animations: [{ type: Effect.Opacity, from: 0, to: 1 }] });
+});
+effects.windowClosed.connect(w => {
+    if (!sheet(w) || effect.isGrabbed(w, Effect.WindowClosedGrabRole))
+        return;
+    if (w.plectrumIn) { cancel(w.plectrumIn); delete w.plectrumIn; }
+    roles(w, true);
+    w.plectrumOut = animate({ window: w, duration: animationTime(170), curve: QEasingCurve.InOutQuad, animations: [{ type: Effect.Opacity, to: 0 }] });
+});
 effects.windowAdded.connect(w => {
     if (!ours(w) || !w.visible || effect.isGrabbed(w, Effect.WindowAddedGrabRole))
         return;
