@@ -132,7 +132,7 @@ class Players:
         if not title:
             return None
         return {"title": title, "artist": ", ".join(artist) if isinstance(artist, list) else str(artist),
-                "album": md.get("xesam:album") or "", "art": md.get("mpris:artUrl") or "", "player": p["id"],
+                "album": md.get("xesam:album") or "", "art": md.get("mpris:artUrl") or "", "player": p["id"], "entry": p.get("entry") or "",
                 "playing": p["props"].get("PlaybackStatus") == "Playing", "len": (md.get("mpris:length") or 0) / 1e6,
                 "pos": pos, "seek": bool(p["props"].get("CanSeek", True)), "track": str(md.get("mpris:trackid") or ""), "url": str(md.get("xesam:url") or ""),
                 "next": bool(p["props"].get("CanGoNext", True)), "vol": round(p["props"]["Volume"] * 100) if isinstance(p["props"].get("Volume"), float) else -1, "ours": name == OURS, "name": name,

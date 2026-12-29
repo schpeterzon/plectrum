@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Plectrum" }],
+        "Category": "Windows and Tasks",
+        "Description": "Your apps and windows as hit circles, a slider, song plates or plain icons",
+        "Icon": "plectrum",
+        "Id": "org.plectrum.tasks",
+        "License": "MIT",
+        "Name": "Plectrum Taskbar",
+        "Version": "3.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": ["org.kde.plasma.multitasking"]
+}

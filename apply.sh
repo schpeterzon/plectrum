@@ -180,7 +180,7 @@ if [ -n "$reset" ] && [ -z "$keep" ]; then
 var pins = "";
 panels().forEach(function (p) {
     p.widgets().forEach(function (w) {
-        if (w.type === "org.kde.plasma.icontasks" || w.type === "org.kde.plasma.taskmanager") { w.currentConfigGroup = ["General"]; pins = pins || String(w.readConfig("launchers", "")); }
+        if (["org.plectrum.tasks", "org.kde.plasma.icontasks", "org.kde.plasma.taskmanager"].indexOf(w.type) >= 0) { w.currentConfigGroup = ["General"]; pins = pins || String(w.readConfig("launchers", "")); }
     });
     p.remove();
 });
@@ -188,13 +188,15 @@ var p = new Panel;
 p.location = "top";
 p.height = 2 * Math.floor(gridUnit * 2.4 / 2);
 p.floating = false;
-["org.plectrum.setlist", "org.kde.plasma.icontasks", "org.kde.plasma.panelspacer", "org.plectrum.strings", "org.plectrum.finder", "org.kde.plasma.systemtray", "org.plectrum.clock"].forEach(function (type) {
+// KDE pins some apps that not everybody has, and a pin without its app is an empty icon
+pins = pins.split(",").filter(function (u) { return u && (u.indexOf("applications:") !== 0 || applicationExists(u.slice(13))); });
+["org.plectrum.setlist", "org.plectrum.tasks", "org.kde.plasma.panelspacer", "org.plectrum.strings", "org.plectrum.finder", "org.kde.plasma.systemtray", "org.plectrum.clock"].forEach(function (type) {
     var w = p.addWidget(type);
-    if (type === "org.kde.plasma.icontasks" && pins) { w.currentConfigGroup = ["General"]; w.writeConfig("launchers", pins.split(",")); }
+    if (type === "org.plectrum.tasks" && pins.length) { w.currentConfigGroup = ["General"]; w.writeConfig("launchers", pins); }
     if (type === "org.plectrum.finder") w.globalShortcut = "Alt+Space";
 });'
     sleep 2
-    : >"$HOME_P/panel-2"
+    : >"$HOME_P/panel-2"; : >"$HOME_P/own-taskbar"
 fi
 # the clock, calendar and search bar came later: put them into a panel made before them, once.
 # Plasma keeps its own idea of the order while it runs, so the order is written after it stops.
@@ -232,6 +234,18 @@ if [ -n "$reset" ] || [ ! -f "$HOME_P/stage-everywhere" ]; then
     awk '/^\[/{c = ($0 ~ /^\[Containments\]\[[0-9]+\]$/)} c && /^plugin=(org\.kde\.plasma\.folder|org\.kde\.desktopcontainment)$/{print "plugin=org.plectrum.stage"; next} {print}' "$CONF/$LAYOUT" >"$CONF/$LAYOUT.new" \
         && mv "$CONF/$LAYOUT.new" "$CONF/$LAYOUT"
     : >"$HOME_P/stage-everywhere"
+fi
+# the taskbar came later as well: it takes the place of KDE's in the panels that have Plectrum's widgets in them, with
+# the same pins. Once, so whoever puts KDE's back keeps it.
+if [ ! -f "$HOME_P/own-taskbar" ] && [ -z "$keep" ] && [ -f "$CONF/$LAYOUT" ]; then
+    awk '
+        /^\[/ { split($0, h, /[][]+/); panel = h[3]; own = panel "/" h[5]
+                kind = ($0 ~ /^\[Containments\]\[[0-9]+\]\[Applets\]\[[0-9]+\]$/) ? "applet" : ($0 ~ /^\[Containments\]\[[0-9]+\]\[Applets\]\[[0-9]+\]\[Configuration\]\[General\]$/) ? "settings" : "" }
+        NR == FNR { if (kind == "applet" && /^plugin=org\.plectrum\./) ours[panel] = 1; if (kind == "applet" && $0 == "plugin=org.kde.plasma.icontasks") theirs[own] = 1; next }
+        (panel in ours) && (own in theirs) && kind == "applet" && /^plugin=/ { print "plugin=org.plectrum.tasks"; next }
+        (panel in ours) && (own in theirs) && kind == "settings" { sub(/^showOnlyCurrentScreen=/, "onlyScreen=") }
+        { print }' "$CONF/$LAYOUT" "$CONF/$LAYOUT" >"$CONF/$LAYOUT.new" && [ -s "$CONF/$LAYOUT.new" ] && mv "$CONF/$LAYOUT.new" "$CONF/$LAYOUT"
+    : >"$HOME_P/own-taskbar"
 fi
 # screens plugged in later get it too: Plasma takes the desktop for a new screen from the global theme. Only the
 # name is set, nothing of the theme is applied (uninstall puts the old name back)

@@ -23,7 +23,7 @@ Item {
     property var screens: ({})              // screen number -> what it shows and how (the screens tell the daemon)
     property var screenNos: []              // the other screens, in order: changes only when one comes or goes
     readonly property var sections: [["skin", "palette", "Skin"], ["mix", "layers", "Mix"], ["visual", "music", "Visualiser"], ["pointer", "pointer", "Pointer"],
-        ["mods", "mods", "Mods"], ["music", "songs", "Music"], ["sound", "sound", "Sound"], ["desktop", "desktop", "Desktop"]]
+        ["mods", "mods", "Mods"], ["music", "songs", "Music"], ["sound", "sound", "Sound"], ["taskbar", "taskbar", "Taskbar"], ["desktop", "desktop", "Desktop"]]
     readonly property var roles: [["main", "Main menu"], ["songs", "Song select"], ["board", "Leaderboard"], ["visualiser", "Visualiser"], ["results", "Results"],
         ["clock", "Big clock"], ["playing", "Now playing"], ["calm", "Calm"]]
     readonly property real side: 84 * u     // the strip of icons
@@ -43,17 +43,27 @@ Item {
             + (f.own ? "" : f.src === "Music" ? "  ·  your Music folder" : "  ·  from " + f.src);
     }
     // the section at the top of the page lights its icon; an icon glides the page to its section
-    readonly property var parts: [secSkin, secMix, secVisual, secPointer, secMods, secMusic, secSound, secDesktop]
+    readonly property var parts: [secSkin, secMix, secVisual, secPointer, secMods, secMusic, secSound, secTaskbar, secDesktop]
     function follow() {
         let at = 0;
         for (let i = 0; i < parts.length; ++i)
             if (parts[i].y <= page.contentY + page.height * 0.3) at = i;
         tab = sections[at][0];
     }
+    function where(i) { return i === 0 ? 0 : Math.max(0, Math.min(parts[i].y - 12 * u, page.contentHeight - page.height)); }
     function jump(i) {
-        glide.to = i === 0 ? 0 : Math.max(0, Math.min(parts[i].y - 12 * u, page.contentHeight - page.height));
+        aim = i;
+        glide.to = where(i);
         glide.restart();
+        there.restart();
     }
+    function show(section) {                // straight to a section, from outside
+        const i = Math.max(0, sections.findIndex(s => s[0] === section));
+        if (x < 0) page.contentY = where(i);
+        jump(i);
+    }
+    property int aim: -1                    // on the way to this section: the ones above it may still grow
+    Timer { id: there; interval: 1500; onTriggered: panel.aim = -1 }
     Connections {
         target: panel.link
         function onMessage(m) {
@@ -92,7 +102,8 @@ Item {
         contentHeight: body.height + page.height * 0.6        // room for the last section to reach the top
         boundsBehavior: Flickable.StopAtBounds
         onContentYChanged: panel.follow()
-        onMovementStarted: { glide.stop(); panel.touched(); }
+        onMovementStarted: { panel.aim = -1; glide.stop(); panel.touched(); }
+        onContentHeightChanged: if (panel.aim >= 0 && glide.to !== panel.where(panel.aim)) { glide.to = panel.where(panel.aim); glide.restart(); }
         NumberAnimation { id: glide; target: page; property: "contentY"; duration: 650; easing.type: Easing.OutExpo }
         Column {
             id: body
@@ -141,6 +152,7 @@ Item {
             Section { id: secMods; ui: panel; name: "Mods"; icon: "mods"; width: body.width; Loader { width: parent.width; sourceComponent: modsTab } }
             Section { id: secMusic; ui: panel; name: "Music"; icon: "songs"; width: body.width; Loader { width: parent.width; sourceComponent: musicTab } }
             Section { id: secSound; ui: panel; name: "Sound"; icon: "sound"; width: body.width; Loader { width: parent.width; sourceComponent: soundTab } }
+            Section { id: secTaskbar; ui: panel; name: "Taskbar"; icon: "taskbar"; width: body.width; Loader { width: parent.width; sourceComponent: taskbarTab } }
             Section { id: secDesktop; ui: panel; name: "Desktop"; icon: "desktop"; width: body.width; Loader { width: parent.width; sourceComponent: desktopTab } }
         }
         Rectangle {         // the scroll bar
@@ -663,6 +675,39 @@ Item {
         }
     }
 
+    // ------------------------------------------------------------------ taskbar
+    Component {
+        id: taskbarTab
+        Column {
+            id: tc
+            readonly property string style: panel.cfg.task_style || "circles"
+            readonly property string titles: panel.cfg.task_titles || "auto"
+            spacing: 8 * panel.u
+            Title { ui: panel; icon: "palette"; text: "Style"; hint: "Every change shows on your taskbar at once. For another panel: right-click it, Add Widgets, Plectrum Taskbar." }
+            BarStyles {
+                width: parent.width
+                ui: panel; value: tc.style; own: (panel.cfg.task_colours || "combo") !== "accent"
+                moving: panel.shown && panel.tab === "taskbar"
+                onPicked: v => panel.set("task_style", v)
+            }
+            Item { width: 1; height: 4 * panel.u }
+            Chips { ui: panel; text: "Colours"; value: panel.cfg.task_colours || "combo"; options: [["combo", "The skin's combo"], ["accent", "Accent"], ["app", "Each app's own"]]; onPick: v => panel.set("task_colours", v) }
+            Chips { ui: panel; text: "Size"; value: panel.cfg.task_size || "normal"; options: [["small", "Small"], ["normal", "Normal"], ["large", "Large"]]; onPick: v => panel.set("task_size", v) }
+            Chips { ui: panel; text: "Window titles"; value: tc.titles !== "auto" ? tc.titles : tc.style === "plates" ? "all" : "off"; options: [["off", "None"], ["active", "The window in front"], ["all", "Every window"]]; onPick: v => panel.set("task_titles", v) }
+            Chips { ui: panel; text: "Place"; value: panel.cfg.task_align || "start"; options: [["start", "At the start"], ["centre", "In the middle"]]; onPick: v => panel.set("task_align", v) }
+            Chips { ui: panel; text: "The bar itself"; value: panel.cfg.panel || "slim"; options: [["slim", "Slim"], ["floating", "Floating"], ["toolbar", "Toolbar"]]; onPick: v => panel.set("panel", v) }
+            Toggle { ui: panel; text: "Bounce to the beat"; hint: "The window in front moves with your music"; on: panel.cfg.task_beat !== false; onFlip: v => panel.set("task_beat", v) }
+            Toggle { ui: panel; text: "Numbers"; hint: "Shows which app Meta+1 to Meta+9 opens"; on: panel.cfg.task_numbers === true; onFlip: v => panel.set("task_numbers", v) }
+            Title { ui: panel; icon: "link"; text: "Windows"; hint: "Drag an app to move it. Right-click one to pin it, or for what it can do." }
+            Chips { ui: panel; text: "When you point at an app"; value: panel.cfg.task_preview || "pictures"; options: [["pictures", "Live pictures"], ["names", "Names"], ["off", "Nothing"]]; onPick: v => panel.set("task_preview", v) }
+            Chips { ui: panel; text: "Middle click"; value: panel.cfg.task_middle || "new"; options: [["new", "Opens another window"], ["close", "Closes it"], ["off", "Nothing"]]; onPick: v => panel.set("task_middle", v) }
+            Toggle { ui: panel; text: "One tile for each app"; hint: "An app with several windows counts them like a combo: 2x, 3x"; on: panel.cfg.task_group !== false; onFlip: v => panel.set("task_group", v) }
+            Toggle { ui: panel; text: "Only this virtual desktop"; on: panel.cfg.task_desktop !== false; onFlip: v => panel.set("task_desktop", v) }
+            Toggle { ui: panel; text: "The wheel goes through the windows"; on: panel.cfg.task_wheel !== false; onFlip: v => panel.set("task_wheel", v) }
+            Toggle { ui: panel; text: "Peek at a window"; hint: "Point at a picture and the other windows turn to glass"; on: panel.cfg.task_peek !== false; onFlip: v => panel.set("task_peek", v) }
+        }
+    }
+
     // ------------------------------------------------------------------ desktop
     Component {
         id: desktopTab
@@ -706,7 +751,6 @@ Item {
                     }
                 }
             }
-            Chips { ui: panel; text: "Panel"; value: panel.cfg.panel || "slim"; options: [["slim", "Slim"], ["floating", "Floating"], ["toolbar", "Toolbar"]]; onPick: v => panel.set("panel", v) }
             Title { ui: panel; icon: "image"; text: "Wallpaper and clock" }
             Toggle { ui: panel; text: "Show my own wallpaper"; on: panel.ownWallpaper; onFlip: v => panel.configure("ownWallpaper", v) }
             Toggle { ui: panel; text: "12-hour clock"; on: panel.hour12; onFlip: v => panel.configure("hour12", v) }

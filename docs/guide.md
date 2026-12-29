@@ -88,16 +88,17 @@ Two options and osu!lazer touch the system, and on NixOS those belong in `config
 | **The circle** | Click it to open the menu. Drag it and it springs back. While music plays, bars in the skin's colours dance around it, it gives a little on every beat, triangles fly off, and the edges of the screen flash once a bar. |
 | **Player card** | Top left, as in osu!'s menu: your picture and name, the time you have spent at this desktop, the songs you played and a level that grows with that time (level 2 after half an hour, 3 after two hours, 5 after eight). Under it: how many songs you have, and how long Plasma has been running. Click it to change your picture and name. |
 | **Menu** | apps, files, web, music, leave and settings. The keys 1–6 pick them too. |
-| **Meta key** | The app launcher. Type to search, use the arrows or the mouse, and press Enter. Tab switches category, F2 picks something at random, and right-click shows what you can do with an app: its own actions and recent files, Pin to Task Manager and Edit Application…. Drag the scroll bar at the right edge to move through a long list. A row under the pointer slides out, lights up and clicks, like a song in osu!. |
+| **Meta key** | The app launcher. Type to search, use the arrows or the mouse, and press Enter. Tab switches category, F2 picks something at random, and right-click shows what you can do with an app: its own actions and recent files, Pin to the taskbar and Edit Application…. Drag the scroll bar at the right edge to move through a long list. A row under the pointer slides out, lights up and clicks, like a song in osu!. |
 | **Music** | Your songs as a list, with their covers and tabs for where they come from (see [Music from other apps](#music-from-other-apps)). Your Music folder is in it by itself; add others, like `/mnt/music`, under *Music* in the settings. Click a song to play it. Tab switches source, F2 picks one at random. A scroll bar at the right edge shows where you are in a long list: drag it, or click along it to jump there. A song from an osu! beatmap shows what osu!'s song select shows: its background behind the list (and on the desktop while it plays), who mapped it, its tempo, its hardest difficulty and that difficulty's circle size, HP drain, accuracy and approach rate. It starts playing at the beatmap's preview point. |
 | **osu! songs on the desktop** | A song from a beatmap beats to the map's own timing, not a guess. In its kiai time the circle flashes on every beat, throws triangles, the triangles behind it speed up, and the screen's edges flash left and right in turn. |
 | **Leave** | Restart and Shut down only happen if you hold the button. Lock, sleep and log out are below them. However you leave, even from KDE's own menus, a voice says "see you next time!", and it says "welcome back!" when you log in. |
 | **Now playing** | The song at the top right. Point at it and buttons drop down: previous, play or pause, next and the music list. Click the line under the title to jump in the song. |
 | **Volume** | Scroll anywhere on the desktop and osu!'s volume meters come in from the left. Scroll over *music* or *effects* to change those instead of the speakers, and click the big one to mute. |
 | **Panel player** | Click to open, middle-click to pause, scroll to change song. When more than one app has a song loaded, pick which one it controls at the top. |
-| **Search** | Alt+Space, or the magnifier in the panel, drops a search bar from the top of the screen. It finds apps, files, settings and sums (type `=12*7`). Enter opens the top result, the arrows pick another, Esc closes it. KDE's own search keeps Alt+F2. |
+| **Search** | Alt+Space, or the magnifier in the panel, drops a search bar from the top of the screen. It finds apps, files, settings and sums (type `=12*7`). Enter opens the top result, the arrows pick another, Esc closes it. On a sum, Enter copies the answer. KDE's own search keeps Alt+F2. |
 | **Clock** | The panel clock has a small clock face and shows how long you have been here. Click it for the time with seconds and a calendar: today is a hit circle, the arrows or the mouse wheel change month, and clicking the month's name comes back to today. |
-| **Panel** | Dark like osu!'s toolbar. An app lights up when you point at it, and the one in front has a line in the accent colour under it. Volume, network, battery, brightness, notifications and the other tray icons are drawn in the same style and take the skin's colours. |
+| **Taskbar** | Your pinned apps and open windows, in one of four styles: hit circles, a slider with a ball that rolls to the window in front, slanted plates with titles, or just the icons. An approach circle closes in while an app starts, a second and third window count up like a combo (2x, 3x), and the window in front moves with the beat. See [The taskbar](#the-taskbar). |
+| **Panel** | Dark like osu!'s toolbar. Volume, network, battery, brightness, notifications and the other tray icons are drawn in the same style and take the skin's colours. |
 | **Windows** | They spring up when they open and drop away when they close. Grab one by its title bar and it lifts a little and wobbles as you swing it, then settles back with a small bounce when you let go. Resizing stays steady. |
 | **Files** | Meta+E opens Dolphin, and folders from other apps open in it too. It takes the skin's colours and plays the window sounds. |
 | **Keyboard on the desktop** | Space plays or pauses, Enter opens the menu, Esc goes back. Z, X, C, V and B are previous, play (from the start if it is already playing), pause, stop and next, as in osu!'s menu. |
@@ -105,6 +106,25 @@ Two options and osu!lazer touch the system, and on NixOS those belong in `config
 It follows any player: Spotify, browsers, anything with media controls. With nothing else running it plays your Music folder, and it fades out and pauses as soon as another app starts playing.
 
 ![The search bar and the panel clock's calendar](panel.jpg)
+
+### The taskbar
+
+![The taskbar settings, the four styles and the live pictures of an app's windows](taskbar.jpg)
+
+| Do this | What happens |
+|---|---|
+| **Click an app** | Opens it, brings it to the front, or minimises it if it is in front already. With several windows, each click goes to the next one, starting with the one you used last. Shift-click opens another window. |
+| **Point at it** | Shows live pictures of its windows. Point at a picture and the other windows turn to glass; click it to go there, or its cross to close it. An app that plays something gets previous, pause and next there too. |
+| **Scroll** | Goes from window to window. |
+| **Middle-click** | Opens another window. It can close the window instead. |
+| **Right-click** | Recent files, the app's own actions, a new window, pin, move to another desktop, minimise, maximise, keep above, full screen and close. |
+| **Drag it** | Puts your apps in a new order. |
+| **Drop a file on it** | Opens the file with that app. |
+| **Meta+1 to Meta+9** | Opens or switches to that app. *Numbers* in the settings shows which is which. |
+
+A red badge is an app's own unread count, and a ring round the icon is the progress of a copy or a download. When an app wants your attention, approach circles close in on it.
+
+*Taskbar* in the settings has the style, the colours (the skin's combo, the accent, or each app's own), the size, window titles, whether it sits at the start or in the middle, and a switch for each of the things above. For a taskbar on another panel or screen, right-click that panel, *Add Widgets*, *Plectrum Taskbar*.
 
 ![A window bending as it is dragged across the desktop](wobble.jpg)
 
@@ -252,7 +272,7 @@ zsh-syntax-highlighting and zsh-autosuggestions get the skin's colours too, if t
 
 ## Change things
 
-- **Desktop:** *settings* in the menu is one long page with eight sections: *Skin*, *Mix*, *Visualiser*, *Pointer*, *Mods*, *Music*, *Sound* and *Desktop* (see [Skins](#skins), [More than one screen](#more-than-one-screen) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
+- **Desktop:** *settings* in the menu is one long page with nine sections: *Skin*, *Mix*, *Visualiser*, *Pointer*, *Mods*, *Music*, *Sound*, *Taskbar* and *Desktop* (see [Skins](#skins), [The taskbar](#the-taskbar), [More than one screen](#more-than-one-screen) and [Mods](#mods)). Right-click the desktop, *Configure Plectrum Stage*, *Stage* for your own wallpaper, the pointer trail and a 12-hour clock. Right-click another screen for what it shows (see [More than one screen](#more-than-one-screen)).
 - **Music folders:** under *Music* in the settings, type a folder, like `/mnt/music`, and press *Add*, or pick one with *Choose…*. Its songs, and those in the folders inside it, join the music list without a restart (30,000 songs at most, all folders together). The bin takes a folder off the list and leaves the files alone.
 - **Updates:** Plectrum looks at login whether GitHub's `main` has something newer. If so, the settings open with a list of what changed and an *Update* button, which runs the installer in a terminal window, because a new package can need your password. *Desktop*, *Updates* in the settings shows the version you have, looks again when you ask, and turns the look at login off.
 - **osu!lazer:** `plectrum osu` installs it or brings it up to date (see [Install](#install)).
@@ -288,6 +308,19 @@ panel = slim            # slim, floating or toolbar
 vis_circle = yes        # the bars round the main screen's circle
 vis_colours = combo     # combo, accent or picture
 vis_strength = normal   # calm, normal or wild
+task_style = circles    # the taskbar: circles, slider, plates or icons
+task_size = normal      # small, normal or large
+task_titles = auto      # off, active (only the window in front), all, or auto: only with plates
+task_colours = combo    # combo, accent or app
+task_align = start      # start or centre
+task_preview = pictures # when you point at an app: pictures, names or off
+task_middle = new       # middle click: new (another window), close or off
+task_wheel = yes        # the wheel goes from window to window
+task_peek = yes         # pointing at a picture shows only that window
+task_beat = yes         # the window in front moves with the music
+task_numbers = no       # show the numbers for Meta+1 to Meta+9
+task_group = yes        # an app's windows under one icon
+task_desktop = yes      # only the windows of the virtual desktop you are on
 watch_downloads = yes   # offer skins that land in Downloads or come from osu!lazer
 update_check = yes      # look at login for a newer Plectrum
 ```
@@ -310,7 +343,7 @@ The settings in the menu write these for you. Which part comes from which skin, 
 - The leaderboard learns which app is in front from KWin: only the app's name (its `.desktop` file), never a window title. The seconds per app and day are kept in `~/.local/state/plectrum/apps.json`, on this computer only, for 60 days. Delete the file to start again. Nothing counts while the screen is locked.
 - Songs from a beatmap start at the preview point only when you pick them in the music list. When one song follows another, it plays from the start.
 - The tray icons are an icon theme called *Plectrum*. It has only those icons and takes everything else from the icon theme you had before.
-- Updating from an older Plectrum swaps the panel's clock for the new one and adds the search button, once. `--keep-panel` leaves the panel alone. Updating also puts the stage on screens that had the normal desktop, once.
+- Updating from an older Plectrum swaps the panel's clock and KDE's taskbar for Plectrum's own, with the same pinned apps, and adds the search button, once. Put KDE's taskbar back by hand and it stays. `--keep-panel` leaves the panel alone. Updating also puts the stage on screens that had the normal desktop, once.
 - Offering new skins means looking at the names of new `.osk` files in your Downloads folder and osu!lazer's exports folder. Nothing else in those folders is read, and nothing leaves the computer.
 - Looking for an update asks GitHub for the newest commit and, if there is one, what changed since yours. It is a plain request that says nothing about you. `update_check = no` stops the look at login, and opening the settings then asks nothing either.
 - *Link* downloads only the address you give it, with a plain request that says nothing about you, and keeps the file only if it is an osu! skin.

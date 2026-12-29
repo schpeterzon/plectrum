@@ -77,7 +77,7 @@ The settings show an **Update** button when there is a newer version. Running th
 | --- | --- |
 | <kbd>Meta</kbd> | Open the app wheel. Type to filter, use the arrows to browse and press Enter to launch. Right-click for actions or recent files. |
 | <kbd>Tab</kbd> / <kbd>F2</kbd> | Switch categories or pick at random in the launcher and music list. |
-| <kbd>Alt</kbd> + <kbd>Space</kbd> | Search for an app, a file or a setting. Try `=12*7`. KDE’s own search stays on Alt+F2. |
+| <kbd>Alt</kbd> + <kbd>Space</kbd> | Search for an app, a file or a setting. Try `=12*7`, and press Enter to copy the answer. KDE’s own search stays on Alt+F2. |
 | <kbd>Meta</kbd> + <kbd>E</kbd> | Open Dolphin. |
 | <kbd>Space</kbd> | Play or pause from the desktop. |
 | <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd> | Previous, play, pause, stop and next. |
@@ -241,6 +241,31 @@ Plectrum plays your Music folder and local osu!stable beatmaps. Add more folders
 Start a song in Spotify or a browser and Plectrum fades out its own player. The clock follows the new audio. Without beatmap timing, it takes a few seconds to find the pulse.
 
 The list also picks up library folders from other players, recently played Spotify items and videos your browser shares through media controls. Spotify tracks play in Spotify. [Sources, local history and how to opt out](docs/guide.md#music-from-other-apps)
+
+</details>
+
+## <img src="docs/previews/ui/hit-taskbar.svg" width="44" align="absmiddle" alt="">Taskbar
+
+**Your apps are the hit circles.** They take the skin's combo colours, an approach circle closes in while an app starts, and the window in front moves with the beat.
+
+![The taskbar settings, the four styles and the live pictures of an app's windows](docs/taskbar.jpg)
+
+Pick **Hit circles**, **Slider**, **Plates** or **Just icons** under **Settings → Taskbar**. Every change shows at once.
+
+<details>
+<summary><strong>What the taskbar can do</strong></summary>
+
+| Do this | What happens |
+| --- | --- |
+| Point at an app | Live pictures of its windows. Point at one to look at that window alone, click to go there. |
+| Scroll | Go from window to window. |
+| Middle-click | Open another window. |
+| Right-click | Recent files, the app's own actions, window options and pinning. |
+| Drag | Put your apps in a new order. |
+| Drop a file on an app | Open the file with it. |
+| <kbd>Meta</kbd> + <kbd>1</kbd>–<kbd>9</kbd> | Open or switch to that app. |
+
+Unread counts and copy or download progress show on the icon. Colours, size, window titles, place, grouping and what a middle click does are all in the settings.
 
 </details>
 
