@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+import QtCore
 import QtQuick
 import QtQuick.Window as QuickWindow
 import org.kde.kwin
@@ -7,10 +8,13 @@ import org.kde.kirigami as Kirigami
 // Where a window will land when you drag it to an edge: the playfield opens from under the window and says what it is.
 // KWin loads this file instead of its own grey frame (kwinrc [Outline] QmlPath) and hands it `outline`. The window
 // covers the whole screen, so that going from one edge to the next is one movement.
+// KWin keeps the file it started with until you log out. So when another look has taken over since (or the switch in
+// Plectrum's settings is off), this one steps aside for KDE's frame.
 QuickWindow.Window {
     id: win
     property bool gliding: false
     property bool landing: false
+    property bool away: false               // Plectrum is not in use: KDE's frame shows instead
     property rect room                      // the screen the zone is on
     property rect area                      // that, without the panels
     property string label
@@ -23,6 +27,27 @@ QuickWindow.Window {
     width: Math.max(1, room.width); height: Math.max(1, room.height)
     visible: false              // not bound to outline.active: it stays for the landing
     onSceneGraphError: (error, message) => console.warn("plectrum outline:", message)
+
+    Settings {                              // only ever read
+        id: kwinrc
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwinrc"
+    }
+    property var kde: null                  // KDE's frame, while it does the work. It follows `outline` by itself
+    function handOver() {
+        kwinrc.sync();
+        const ours = String(kwinrc.value("Outline/QmlPath", "")).startsWith("plectrum/") && String(kwinrc.value("Plugins/plectrum_eventsEnabled", "")) === "true";
+        if (ours && kde) {
+            kde.destroy();
+            kde = null;
+        } else if (!ours && !kde) {
+            const at = ["kwin-wayland", "kwin"].map(d => String(StandardPaths.locate(StandardPaths.GenericDataLocation, d + "/outline/plasma/outline.qml"))).find(f => f);
+            const made = at ? Qt.createComponent(at) : null;
+            if (made && made.status === Component.Ready) kde = made.createObject(null);      // not in this window: it would stay as hidden as this one
+            else console.warn("plectrum outline: KDE's own is not there", made ? made.errorString() : "");
+        }
+        return !ours;
+    }
+    Component.onCompleted: handOver()
 
     function named(g) {
         const near = (a, b) => Math.abs(a - b) <= 24, a = area, w = g.width, h = g.height;
@@ -58,6 +83,8 @@ QuickWindow.Window {
         target: outline
         function onActiveChanged() {
             if (outline.active) {
+                win.away = win.handOver();
+                if (win.away) return;
                 const from = outline.visualParentGeometry;
                 land.stop(); win.landing = false;
                 win.gliding = false;
@@ -68,6 +95,8 @@ QuickWindow.Window {
                 win.visible = true;
                 win.aim(outline.geometry);
                 zone.opacity = 1;
+            } else if (win.away) {
+                return;
             } else if (win.calm) {
                 Qt.callLater(win.touchdown);        // KWin hides this window right after telling us
             } else {
@@ -75,7 +104,7 @@ QuickWindow.Window {
             }
         }
         function onGeometryChanged() {
-            if (!outline.active || outline.geometry.width <= 0) return;
+            if (win.away || !outline.active || outline.geometry.width <= 0) return;
             win.gliding = !win.open(outline.geometry);        // onto another screen: no way there to show
             win.aim(outline.geometry);
             win.gliding = true;

@@ -117,7 +117,7 @@ prefs() {
     if on FL; then setk kwinrc "[Effect-plectrum_strike]" Flashlight true; else restore kwinrc "[Effect-plectrum_strike]" Flashlight; fi
     motion settings
     overview_corners
-    # where a dragged window will land. KWin keeps the one it started with, so this shows from the next login on.
+    # where a dragged window will land. KWin keeps the one it started with, so ours shows from the next login on. Switched off, it makes way at once.
     lock_screen
     if yes snap_zone; then setk kwinrc "[Outline]" QmlPath plectrum/kwin/outline/outline.qml; else restore kwinrc "[Outline]" QmlPath; fi
     # Alt+Tab: KWin reads its choice again with the rest
