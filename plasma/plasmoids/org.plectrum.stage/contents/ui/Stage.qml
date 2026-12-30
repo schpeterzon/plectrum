@@ -277,26 +277,36 @@ Item {
         }
     }
 
-    // ------------------------------------------------------------------ the menu bar
+    // triangles off the circle, behind the menu bar
+    Sparks {
+        id: sparks
+        anchors.fill: parent
+        centre: Qt.point(logo.x + logo.width / 2, logo.y + logo.height / 2)
+        radius: logo.width * logo.beating / 2
+        unit: stage.u
+        colours: ["#ffffff"].concat(look.c.combo)
+        visible: logo.visible
+    }
+
+    // ------------------------------------------------------------------ the menu bar, in the proportions of osu!'s: 135 high, 189 a button, a circle of 318
     Rectangle {
         id: strip
         property real open: stage.mode === "menu" ? 1 : 0
         Behavior on open { NumberAnimation { duration: 420; easing.type: Easing.OutExpo } }
-        y: stage.middle.y - height / 2
-        width: parent.width; height: 172 * stage.u * open
+        y: Math.round(stage.middle.y - height / 2)
+        width: parent.width; height: Math.round(135 * stage.u * open)
         visible: open > 0.01
-        color: look.c.b6
-        opacity: 0.94
+        color: "#323232"
     }
     Item {
         id: buttons
         readonly property var items: [
-            { text: "apps", icon: "apps", run: () => stage.run("apps") },
-            { text: "files", icon: "folder", run: () => stage.run("files") },
-            { text: "web", icon: "globe", run: () => stage.run("web") },
-            { text: "music", icon: "music", stay: true, run: () => stage.go("songs") },
-            { text: "leave", icon: "power", stay: true, run: () => stage.go("leave") },
-            { text: "settings", icon: "gear", stay: true, run: () => stage.go("settings") }
+            { text: "apps", icon: "lineApps", run: () => stage.run("apps") },
+            { text: "files", icon: "lineFolder", run: () => stage.run("files") },
+            { text: "web", icon: "lineGlobe", run: () => stage.run("web") },
+            { text: "music", icon: "lineMusic", stay: true, run: () => stage.go("songs") },
+            { text: "leave", icon: "linePower", stay: true, run: () => stage.go("leave") },
+            { text: "settings", icon: "lineGear", stay: true, run: () => stage.go("settings") }
         ]
         function press(i) {
             const it = items[i];
@@ -306,25 +316,26 @@ Item {
             it.run();
             home.restart();
         }
-        y: stage.middle.y - height / 2
-        width: parent.width; height: 172 * stage.u
+        y: Math.round(stage.middle.y - height / 2)
+        width: parent.width; height: Math.round(135 * stage.u)
         visible: strip.open > 0.01
         opacity: strip.open
 
-        readonly property real seam: logo.menuX + 118 * stage.u       // where the buttons slide out from behind the circle
+        readonly property real pitch: 189 * stage.u                    // one button
+        readonly property real seam: logo.menuX + 140 * stage.u       // where the buttons slide out from behind the circle
         Row {
             x: buttons.seam
             Repeater { model: 5; MenuButton { required property int index; number: index; tone: look.menu[index] } }
         }
         MenuButton {
             number: 5; tone: "#555555"; first: true
-            x: logo.menuX - 160 * stage.u - width
+            x: logo.menuX - 145 * stage.u - width
         }
     }
     Slant {         // the pressed button bursts open
         id: burst
-        function fire(i) { color = i < 5 ? look.menu[i] : "#555555"; x = buttons.seam + i * 204 * stage.u; burstAnim.restart(); }
-        width: 204 * stage.u; height: 172 * stage.u
+        function fire(i) { color = i < 5 ? look.menu[i] : "#555555"; x = buttons.seam + i * buttons.pitch; burstAnim.restart(); }
+        width: buttons.pitch; height: buttons.height
         y: buttons.y
         opacity: 0
         ParallelAnimation {
@@ -339,7 +350,8 @@ Item {
         property string tone
         property bool first: false
         readonly property var it: buttons.items[number]
-        width: (containsMouse ? 292 : 204) * stage.u * strip.open
+        width: buttons.pitch * (containsMouse ? 1.43 : 1) * strip.open
+        z: -number                      // each one lies on the next and reaches in under the one before, so nothing shows between them
         height: buttons.height
         hoverEnabled: stage.mode === "menu"
         enabled: stage.mode === "menu"
@@ -352,7 +364,7 @@ Item {
         readonly property bool out: stage.mode === "menu"
         onOutChanged: if (out) { arrive = 0; leaving.stop(); arriving.restart(); } else { arriving.stop(); leaving.restart(); }
         NumberAnimation { id: leaving; target: mb; property: "arrive"; to: 0; duration: 140; easing.type: Easing.OutQuad }
-        opacity: arrive
+        opacity: Math.min(1, arrive * 2)
         transform: Translate { x: (mb.first ? 1 : -1) * (1 - mb.arrive) * 150 * stage.u }
         SequentialAnimation {
             id: arriving
@@ -362,20 +374,31 @@ Item {
         onEntered: { link.sound("menuhover", number); bop.from = 0; }
         onPositionChanged: m => { const p = mapToItem(ground, m.x, m.y); ground.moved(p.x, p.y); }
         onClicked: buttons.press(number)
+        readonly property real under: 30 * stage.u
+        Slant {         // its shadow on the next one
+            x: mb.first ? -width : parent.width - 1
+            width: 9 * stage.u; height: parent.height
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: mb.first ? 1 : 0; color: "#48000000" }
+                GradientStop { position: mb.first ? 0 : 1; color: "transparent" }
+            }
+        }
         Slant {
-            x: mb.first ? -1400 * stage.u : 0
-            width: parent.width + (mb.first ? 1400 * stage.u : 1); height: parent.height
+            x: mb.first ? 0 : -mb.under
+            width: parent.width + mb.under; height: parent.height
             color: mb.tone
             Rectangle { anchors.fill: parent; color: "white"; antialiasing: true; opacity: mb.pressed ? 0.3 : mb.containsMouse ? 0.1 : 0; Behavior on opacity { NumberAnimation { duration: 120 } } }
         }
+        Glyph { x: pic.x; y: pic.y + 2 * stage.u; width: pic.width; name: pic.name; ink: "#000000"; opacity: 0.25; scale: pic.scale; rotation: pic.rotation }
         Glyph {
             id: pic
             // the icon hops in time: up on the beat, leaning left and right in turn
             property real t: 0
             readonly property real hop: mb.containsMouse ? Math.abs(Math.sin(t * Math.PI)) : 0
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 40 * stage.u - hop * 17 * stage.u
-            width: 62 * stage.u
+            y: 42 * stage.u - hop * 13 * stage.u
+            width: 47 * stage.u
             name: mb.it.icon
             scale: mb.containsMouse ? 1.14 : 1
             rotation: mb.containsMouse ? 10 * Math.cos(t * Math.PI) : 0
@@ -383,14 +406,23 @@ Item {
             NumberAnimation on t { id: bop; running: mb.containsMouse; from: 0; to: 2; loops: Animation.Infinite; duration: 2 * (clock.bpm > 0 && stage.playing ? 60000 / clock.bpm : 500) }
         }
         Text {
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 * stage.u }
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 7 * stage.u }
             text: mb.it.text
-            font { family: look.font; weight: 700; pixelSize: 29 * stage.u }
+            font { family: look.font; weight: 600; pixelSize: 20 * stage.u }
             color: "white"
+            Text { y: 1.5 * stage.u; z: -1; text: parent.text; font: parent.font; color: "black"; opacity: 0.25 }
         }
     }
 
     // ------------------------------------------------------------------ the circle
+    Rectangle {     // some skins' circles are see-through: this keeps the ends of the buttons behind it out of sight
+        anchors.centerIn: logo
+        width: logo.width * 0.9; height: width; radius: width / 2
+        scale: logo.beating * press.grow * logo.kick
+        color: strip.color
+        opacity: strip.open
+        visible: logo.visible && strip.visible
+    }
     Glow {
         anchors.centerIn: logo
         width: logo.width * 2.1; height: width
@@ -419,15 +451,6 @@ Item {
         opacity: logo.opacity
         visible: logo.visible && !still && link.config.vis_circle !== false
     }
-    Sparks {
-        id: sparks
-        anchors.fill: parent
-        centre: Qt.point(logo.x + logo.width / 2, logo.y + logo.height / 2)
-        radius: logo.width * logo.beating / 2
-        unit: stage.u
-        colours: ["#ffffff"].concat(look.c.combo)
-        visible: logo.visible
-    }
     Rectangle {
         id: wave
         anchors.centerIn: logo
@@ -453,12 +476,12 @@ Item {
             NumberAnimation { id: giveOut; target: logo; property: "give"; to: 1; easing.type: Easing.OutQuint }
         }
         NumberAnimation { id: shining; target: logo; property: "flash"; to: 0; easing.type: Easing.OutQuad }
-        readonly property real menuX: stage.usable.x + stage.usable.width * 0.5 - 400 * stage.u
+        readonly property real menuX: stage.usable.x + stage.usable.width * 0.5 - 376 * stage.u
         readonly property real beating: (1 - 0.035 * stage.pulse) * give
         readonly property bool aside: stage.mode === "songs" || stage.leaving
         property real cx: aside ? stage.usable.x + stage.usable.width - 130 * stage.u : stage.mode === "home" ? stage.middle.x : stage.mode === "settings" ? stage.middle.x + 300 * stage.u : menuX
         property real cy: aside ? stage.usable.y + stage.usable.height - 130 * stage.u : stage.middle.y
-        property real size: (aside ? 190 : stage.mode === "menu" ? 306 : stage.mode === "settings" ? 400 : 500) * stage.u
+        property real size: (aside ? 190 : stage.mode === "menu" ? 318 : stage.mode === "settings" ? 400 : 500) * stage.u
         Behavior on cx { NumberAnimation { duration: 620; easing.type: Easing.OutExpo } }
         Behavior on cy { NumberAnimation { duration: 620; easing.type: Easing.OutExpo } }
         Behavior on size { NumberAnimation { duration: 700; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }

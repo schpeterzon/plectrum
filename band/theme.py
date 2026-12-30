@@ -319,16 +319,30 @@ SKINNED = {
 }
 
 
+def fade(im, cx, cy, xs, ys):
+    """The faint glow around a cursor runs out in a circle not far from what you see well (xs, ys), or the pointer's square picture cuts it off."""
+    r = np.hypot(xs + 0.5 - cx, ys + 0.5 - cy).max() + 0.5
+    d = np.hypot((np.arange(im.width) + 0.5 - cx)[None, :], (np.arange(im.height) + 0.5 - cy)[:, None])
+    px = np.array(im)
+    px[..., 3] = (px[..., 3] * np.clip((r * 1.3 - d) / (r * 0.3), 0, 1)).astype(np.uint8)
+    return Image.fromarray(px)
+
+
 def skin_cursor(base, name, im, centre, rotate):
     """The skin's cursor as a system pointer. It marks its spot with its middle, or with the top left corner if the skin says so."""
     a = np.asarray(im.getchannel("A"))
     ys, xs = np.nonzero(a > 60 if (a > 60).sum() > 20 else a > 12)
     if centre:      # a square around the middle that holds everything you can see
         cx, cy = im.width / 2, im.height / 2
-        r = max(cx - xs.min(), xs.max() + 1 - cx, cy - ys.min(), ys.max() + 1 - cy) * 1.06
+        r = max(cx - xs.min(), xs.max() + 1 - cx, cy - ys.min(), ys.max() + 1 - cy)
+        im = fade(im, cx, cy, xs, ys)
+        x0, y0, x1, y1 = im.getchannel("A").getbbox()
+        r = max(r * 1.06, cx - x0, x1 - cx, cy - y0, y1 - cy)       # room for its glow, if it has one
         box, hot = (cx - r, cy - r, cx + r, cy + r), (0.5, 0.5)
     else:
         r = max(xs.max(), ys.max()) + 1
+        im = fade(im, 0, 0, xs, ys)
+        r = max(r, *im.getchannel("A").getbbox()[2:])
         box, hot = (0, 0, r, r), (0.0, 0.0)
     im = im.crop(tuple(round(v) for v in box))
     k = np.asarray(im.convert("RGBa").resize((512, 512), Image.LANCZOS).convert("RGBA"))        # premultiplied, or the edges go dark

@@ -561,8 +561,11 @@ def build(skin, out, parts=None, opts=None, light=False):
     look["sounds"] = len(sounds)
     ps = sk("pointer")
     cur = ps.image("cursor") if ps else None
+    alone = ps and not cur      # some skins leave the cursor empty and draw it all in cursormiddle
+    if alone:
+        cur = ps.image("cursormiddle")
     if cur:
-        mid = ps.image("cursormiddle") if opts.get("middle", True) else None
+        mid = ps.image("cursormiddle") if opts.get("middle", True) and not alone else None
         centre = ps.flag("general", "cursorcentre", True)
         if mid:
             k = max(cur[1], mid[1])

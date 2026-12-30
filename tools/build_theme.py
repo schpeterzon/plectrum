@@ -194,8 +194,9 @@ class Pen:
 
 
 def arrow(pen, size=1.0, fill=WHITE, edge=PINK):
-    """The pointer from osu!'s menus, more or less: a fat rounded arrow with a pink rim."""
-    pts = [np.array(p) * size + 2.6 for p in ((0, 0), (0.8, 19.5), (6.0, 14.2), (14.6, 14.6))]
+    """The pointer from osu!'s menus, more or less: a fat rounded arrow with a pink rim.
+    It keeps far enough from the corner for its outline, or the left and the top of it are cut off flat."""
+    pts = [np.array(p) * size + 4.5 for p in ((0, 0), (0.8, 19.5), (6.0, 14.2), (14.6, 14.6))]
     for w, c in ((6.6, INK), (4.6, edge), (1.0, fill)):
         pen.poly(pts, c)
         pen.line(pts + [pts[0], pts[1]], c, w * (0.6 + 0.4 * size))
@@ -245,12 +246,12 @@ ALIASES = {
 def cursors():
     d = os.path.join(OUT, "cursors/Plectrum/cursors")
     os.makedirs(d)
-    tip = (2.0, 2.0)
+    tip = (3.9, 3.9)
 
     def question(p):
         arrow(p, 0.8)
-        pts = [(21 + 3.2 * math.cos(a), 20.5 + 3.2 * math.sin(a)) for a in np.linspace(-math.pi * 0.95, math.pi * 0.35, 16)] + [(21, 25)]
-        p.line(pts, INK, 5); p.dot(21, 28.6, 2.5, INK); p.line(pts, PINK, 2.4); p.dot(21, 28.6, 1.3, PINK)
+        pts = [(22 + 3.2 * math.cos(a), 18.3 + 3.2 * math.sin(a)) for a in np.linspace(-math.pi * 0.95, math.pi * 0.35, 16)] + [(22, 22.8)]
+        p.line(pts, INK, 5); p.dot(22, 26.4, 2.5, INK); p.line(pts, PINK, 2.4); p.dot(22, 26.4, 1.3, PINK)
 
     def ibeam(p):
         for c, w in ((INK, 4.6), (WHITE, 1.9)):
@@ -271,14 +272,14 @@ def cursors():
     draw = {
         "default": (lambda p, t: arrow(p), tip, 1),
         "pointer": (lambda p, t: arrow(p, 1.08, PINK, WHITE), tip, 1),
-        "progress": (lambda p, t: (arrow(p, 0.75), spinner(p, 23, 23, 7, t)), tip, 18),
-        "wait": (lambda p, t: spinner(p, 16, 16, 12.5, t), (16, 16), 18),
+        "progress": (lambda p, t: (arrow(p, 0.75), spinner(p, 22.2, 22.2, 6.4, t)), tip, 18),
+        "wait": (lambda p, t: spinner(p, 16, 16, 12, t), (16, 16), 18),
         "text": (lambda p, t: ibeam(p), (16, 16), 1),
         "crosshair": (lambda p, t: cross(p), (16, 16), 1),
         "not-allowed": (lambda p, t: no(p), (16, 16), 1),
         "help": (lambda p, t: question(p), tip, 1),
-        "move": (lambda p, t: arrows(p, (0, 90, 180, 270), 13.5), (16, 16), 1),
-        "grab": (lambda p, t: (arrows(p, (0, 90, 180, 270), 13.5, BLUE)), (16, 16), 1),
+        "move": (lambda p, t: arrows(p, (0, 90, 180, 270), 12.4), (16, 16), 1),
+        "grab": (lambda p, t: (arrows(p, (0, 90, 180, 270), 12.4, BLUE)), (16, 16), 1),
         "grabbing": (lambda p, t: (arrows(p, (0, 90, 180, 270), 11, GREEN)), (16, 16), 1),
         "ew-resize": (lambda p, t: arrows(p, (0, 180)), (16, 16), 1),
         "ns-resize": (lambda p, t: arrows(p, (90, 270)), (16, 16), 1),
@@ -494,6 +495,12 @@ if __name__ == "__main__":
             shutil.rmtree(os.path.join(OUT, sub), ignore_errors=True)
         plasma_style()
         print(tray_icons(), "panel icons")
+        sys.exit()
+    if sys.argv[1:2] == ["--pointer"]:      # only the pointer; a second argument saves a sheet to look at
+        shutil.rmtree(os.path.join(OUT, "cursors"), ignore_errors=True)
+        sheet = cursors()
+        if len(sys.argv) > 2:
+            sheet.convert("RGB").save(sys.argv[2])
         sys.exit()
     shutil.rmtree(OUT, ignore_errors=True)
     plasma_style()
