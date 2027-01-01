@@ -2,7 +2,8 @@
 
 Whatever changes such a value asks plasmashell for a popup by calling org.kde.osdService. KDE's popup cannot be themed, so
 apply.sh switches it off (plasmarc, [OSD] Enabled), and this listens in on the same calls and tells the desktop what to show.
-KDE's comes back by itself when nothing of ours is there to show one.
+KDE's comes back by itself when nothing of ours is there to show one, and when Plectrum is stopped while the session goes on (Rice
+Studio does that when you pick another look).
 """
 import json
 import os
@@ -20,6 +21,8 @@ RINGS = {"volumeChanged": ("volume", "volume"), "brightnessChanged": ("brightnes
 SWITCHED = {"touchpadEnabledChanged": "Touchpad", "wifiEnabledChanged": "Wi-Fi", "bluetoothEnabledChanged": "Bluetooth", "wwanEnabledChanged": "Mobile internet",
             "virtualKeyboardEnabledChanged": "On-screen keyboard", "powerManagementInhibitedChanged": "Stay awake"}
 PROFILES = {"power-saver": "Power saver", "balanced": "Balanced", "performance": "Performance"}
+OFF = ("false", "0", "off", "no")
+ENDS = ("graphical-session.target", "plasma-workspace.target", "exit.target", "shutdown.target")      # with one of these in systemd's queue the session ends
 
 
 def read(key, group="OSD"):
@@ -30,8 +33,9 @@ def read(key, group="OSD"):
 
 
 class Popups:
-    def __init__(self, state, cast, wanted, glides):
-        self.note = os.path.join(state, "osd.json")     # since when plasmarc says what it says
+    def __init__(self, state, undo, cast, wanted, glides):
+        self.note = os.path.join(state, "osd.json")     # what plasmarc said since when
+        self.undo = undo                # the settings from before Plectrum
         self.cast, self.wanted, self.glides = cast, wanted, glides
         self.homes = frozenset()        # the desktops of ours that can show them
         self.due = threading.Event()
@@ -61,7 +65,7 @@ class Popups:
 
     # ------------------------------------------------------------ whose turn it is
     def check(self, early=False):
-        theirs = read("Enabled").lower() not in ("false", "0", "off", "no")
+        theirs = read("Enabled").lower() not in OFF
         if self.wanted() and theirs == bool(self.homes) and (self.homes or not early):
             theirs = not self.homes
             self.write(theirs)
@@ -71,21 +75,44 @@ class Popups:
         subprocess.run(["kwriteconfig6", "--notify", "--file", "plasmarc", "--group", "OSD", "--key", "Enabled", "true" if theirs else "false"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 
+    def leave(self, jobs):
+        """Plectrum stops. When the session goes on without it, nobody would show a popup any more, so KDE's comes back. Not when Plectrum only
+        starts again, nor when the session ends: before 6.8 plasmashell reads the setting at the next login, and ours is back by then."""
+        stopped = ("plectrum-band.service", "stop") in jobs and not any(unit in ENDS for unit, _ in jobs)
+        if stopped and self.wanted() and read("Enabled").lower() in OFF and not self.never():
+            try:
+                self.write(True)
+                self.effective(True)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                print(f"KDE's popup stays off: {e}", file=sys.stderr)
+
+    def never(self):
+        """KDE's popup was off before Plectrum came (apply.sh noted it)."""
+        try:
+            with open(self.undo) as f:
+                return any(ln.startswith("plasmarc\t[OSD]\tEnabled\t=") and ln.rstrip("\n").split("=", 1)[1].lower() in OFF for ln in f)
+        except OSError:
+            return False
+
     def effective(self, theirs):
         """What plasmashell goes by: before 6.8 it reads the setting once, when it starts."""
         if self.live:
             return theirs
         try:
             with open(self.note) as f:
-                note = json.load(f)
-        except (OSError, ValueError):
-            note = {}
-        if note.get("theirs") != theirs:
-            note = {"theirs": theirs, "since": time.time()}
+                log = json.load(f)
+            log = [log] if isinstance(log, dict) else log       # older notes hold only the last change
+            log = [{"theirs": bool(n["theirs"]), "since": float(n["since"])} for n in log]
+        except (OSError, ValueError, KeyError, TypeError):
+            log = []
+        if not log or log[-1]["theirs"] != theirs:
+            log = [*log[-9:], {"theirs": theirs, "since": time.time()}]
             with open(self.note, "w") as f:
-                json.dump(note, f)
+                json.dump(log, f)
         started = self.shell_started()
-        return theirs if started is None or started >= note["since"] else not theirs
+        if started is None:
+            return theirs
+        return next((n["theirs"] for n in reversed(log) if n["since"] <= started), not log[0]["theirs"])
 
     @staticmethod
     def shell_started():
