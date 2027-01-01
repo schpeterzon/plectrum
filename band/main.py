@@ -29,6 +29,7 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
+import osd  # noqa: E402
 import shapes  # noqa: E402
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -255,8 +256,7 @@ class Band:
         self.updates = Updates(HOME, lambda: self.cfg.getboolean("update_check"), self.wire.cast)
         from rest import Rest
         self.rest = Rest(self.wire.cast, lambda: (self.cfg.getboolean("break_time"), *(int(self.cfg[k] if self.cfg[k] in CHOICES[k] else DEFAULTS[k]) for k in ("break_after", "break_length"))))
-        from osd import Popups
-        self.popups = Popups(STATE, self.wire.cast, lambda: self.cfg.getboolean("osd"), lambda: self.cfg.getboolean("glide"))
+        self.popups = osd.Popups(STATE, os.path.join(HOME, "undo.tsv"), self.wire.cast, lambda: self.cfg.getboolean("osd"), lambda: self.cfg.getboolean("glide"))
         self.pointer = ""               # the screen the pointer is on, as KWin names it
         self.panel_lock = threading.Lock()
 
@@ -303,22 +303,28 @@ class Band:
             signal.signal(s, lambda *_: loop.quit())
         loop.run()
         self.unhush_osd()
-        self.farewell()
+        jobs = self.jobs()
+        self.popups.leave(jobs)
+        self.farewell(jobs)
         self.juke.quit()
 
-    def farewell(self):
+    @staticmethod
+    def jobs():
+        """What systemd is about to do, as (unit, what). We are stopped before the session target, so its end shows here."""
+        try:
+            out = subprocess.run(["systemctl", "--user", "list-jobs", "--no-legend", "--plain"],
+                                 capture_output=True, text=True, timeout=2, env=ENGLISH).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        return [(ln.split()[1], ln.split()[2]) for ln in out.splitlines() if len(ln.split()) > 2]
+
+    def farewell(self, jobs):
         """The session is ending, however it was left (our leave screen, KDE's menus, a restart): see you next time!
         Only Plectrum restarting, or the leave screen having said it already, keeps it quiet. The line is played by a
         separate little unit, so that the session can end (and the next one start) without waiting for us."""
         if self.mixer.muted or time.monotonic() - self.last_sound.get("goodbye", -99) < 30:
             return
-        try:       # we are stopped before the session target, so look at what systemd is about to do
-            jobs = subprocess.run(["systemctl", "--user", "list-jobs", "--no-legend", "--plain"],
-                                  capture_output=True, text=True, timeout=2, env=ENGLISH).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            return
-        state = next((ln.split()[1] for ln in jobs.splitlines() if len(ln.split()) > 2 and ln.split()[2] == "stop"
-                      and ln.split()[1] in ("graphical-session.target", "plasma-workspace.target", "exit.target", "shutdown.target")), None)
+        state = next((unit for unit, what in jobs if what == "stop" and unit in osd.ENDS), None)
         if not state:
             return
         import numpy as np

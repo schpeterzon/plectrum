@@ -4,7 +4,8 @@ import "shared"
 import "shared/icons.js" as Icons
 
 // KDE's screen locker loads this. It shows Plectrum's lock screen, and KDE's own whenever ours cannot be used: it did
-// not load, the settings say no, the graphics are drawn by the processor, or somebody asked for it.
+// not load, another look has taken over, the settings say no, the graphics are drawn by the processor, or somebody asked
+// for it.
 Item {
     id: root
     // what the screen locker sets
@@ -23,10 +24,15 @@ Item {
 
     Worn { id: worn; source: "../../../../../plectrum/Worn.qml" }
 
+    Settings {          // only ever read. A program that puts on another look takes our window script out, not what makes KDE load this
+        id: kwinrc
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwinrc"
+    }
+
     readonly property var choices: {
         const kde = StandardPaths.locate(StandardPaths.GenericDataLocation, "plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreen.qml");
         const theirs = [String(kde), "qrc:/fallbacktheme/LockScreen.qml"].filter(s => s !== "");
-        const ours = worn.set.lock !== false && GraphicsInfo.api !== GraphicsInfo.Software;
+        const ours = String(kwinrc.value("Plugins/plectrum_eventsEnabled", "")) === "true" && worn.set.lock !== false && GraphicsInfo.api !== GraphicsInfo.Software;
         return ours ? [Qt.resolvedUrl("Lock.qml")].concat(theirs) : theirs;
     }
     property int choice: 0
